@@ -140,14 +140,21 @@ eq(Model.pinPower({ voltageV: [12, 12], currentA: [1.5, 2] }, 1), 24, "V×I fall
 // formatWatts
 
 eq(Model.formatWatts(43.2), "43.2", "one decimal");
+eq(Model.formatWatts(43), "43.0", "keeps trailing zero");
 eq(Model.formatWatts(43.25), "43.3", "rounds");
 eq(Model.formatWatts(NaN), "?", "nan placeholder");
+
+eq(Model.labelWatts(9.5), "\u2007\u20079.5", "pads single-digit watts");
+eq(Model.labelWatts(99.5), "\u200799.5", "pads double-digit watts");
+eq(Model.labelWatts(600), "600.0", "triple-digit watts unpadded");
 
 // labelText
 
 eq(Model.labelText(null), "⚡ …", "null label");
-eq(Model.labelText({ state: "live", watts: 43.2 }), "⚡ 43.2 W", "live label");
-eq(Model.labelText({ state: "na" }), "⚡ — W", "na label");
+eq(Model.labelText({ state: "live", watts: 43.2 }), "⚡ \u200743.2 W", "live label");
+eq(Model.labelText({ state: "live", watts: 9.5 }), "⚡ \u2007\u20079.5 W", "live label pads short watts");
+eq(Model.labelText({ state: "live", watts: 600 }), "⚡ 600.0 W", "live label at full width");
+eq(Model.labelText({ state: "na" }), "⚡ \u2007\u2007\u2007\u2007— W", "na label matches live width");
 eq(Model.labelText({ state: "off" }), "⚡ off", "off label");
 
 // tooltipText
@@ -173,7 +180,7 @@ assert.ok(
 
 // stateLine
 
-assert.ok(Model.stateLine({ state: "live", watts: 7 }).includes("7 W"), "live state line");
+assert.ok(Model.stateLine({ state: "live", watts: 7 }).includes("7.0 W"), "live state line");
 assert.ok(Model.stateLine({ state: "na" }).includes("no reading"), "na state line");
 assert.ok(Model.stateLine({ state: "off" }).includes("not running"), "off state line");
 assert.ok(

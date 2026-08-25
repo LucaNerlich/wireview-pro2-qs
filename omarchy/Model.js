@@ -46,13 +46,21 @@ function safeTitle(value) {
 function formatWatts(watts) {
   var number = Number(watts);
   if (!isFinite(number)) return "?";
-  return String(Math.round(number * 10) / 10);
+  // Always one fractional digit so "43" vs "43.2" cannot resize the bar.
+  return number.toFixed(1);
+}
+
+// Width of "999.9": enough for WireView Pro II draws, padded so 9.5 → 99.5 →
+// 600.0 keep a stable bar slot. Figure space (\u2007) is digit-wide even when
+// the bar font is proportional.
+function labelWatts(watts) {
+  return formatWatts(watts).padStart(5, "\u2007");
 }
 
 function labelText(status) {
   if (!status) return "\u26A1 \u2026";
-  if (status.state === "live") return "\u26A1 " + formatWatts(status.watts) + " W";
-  if (status.state === "na") return "\u26A1 \u2014 W";
+  if (status.state === "live") return "\u26A1 " + labelWatts(status.watts) + " W";
+  if (status.state === "na") return "\u26A1 " + "\u2014".padStart(5, "\u2007") + " W";
   return "\u26A1 off";
 }
 
@@ -458,7 +466,7 @@ function computeNotifyState(status, state, faultClearStreak, notifyCooldownMs, n
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    parseLine, formatWatts, labelText, tooltipText, stateLine, appLine,
+    parseLine, formatWatts, labelWatts, labelText, tooltipText, stateLine, appLine,
     hasSensors, hasLiveFault, fmt, fmtTemp, fmtFan, fmtFault, fmtFaultNames,
     namedFaults,     pinStats, pinPower, imbalanceLine, pinIsHot, safeTitle,
     faultAlert, notifyCommand, computeNotifyState,
