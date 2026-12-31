@@ -223,8 +223,6 @@ BarWidget {
     foreground: root.hasLiveFault ? root.urgent : Color.bar.text
     activeColor: Color.bar.active
     active: root.status.state === "na" || root.hasLiveFault
-    horizontalMargin: 8.5
-    verticalPadding: 6
     tooltipText: root.tooltipText
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.LeftButton) root.runAction("open")
