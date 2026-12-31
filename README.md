@@ -14,18 +14,22 @@ Omarchy Quattro bar widget showing the live GPU power draw from the
 ## Why this exists
 
 The WireView2 app (Avalonia) publishes its power reading in the `Title`
-property of a StatusNotifierItem, but also writes the same text into the SNI
-`Status` property — which the spec reserves for `Active` / `Passive` /
-`NeedsAttention`. Strict tray hosts reject the entire item:
+property of a StatusNotifierItem. Up to wireview-linux 1.6.0.0 it also wrote
+the same text into the SNI `Status` property — which the spec reserves for
+`Active` / `Passive` / `NeedsAttention` — so strict tray hosts rejected the
+whole item:
 
 ```
 quickshell.dbus.properties: Nonconformant StatusNotifierItem Status: WireView Pro II - 43 W
 quickshell.service.sni.item: Received invalid status update
 ```
 
-So the app never shows up in the Omarchy tray, and combined with the app's
-"start minimized" setting the process runs with no visible window at all.
-This widget reads the item over DBus directly and takes the tray icon's place.
+Fixed in wireview-linux 1.6.0.1 (Avalonia 12.2.1, upstream PR #7), so the
+app's own tray icon now appears on current releases. This widget still reads
+the `Title` over DBus directly, independent of whether the tray host accepts
+the item, and shows the live reading inline in the bar with a panel for hwmon
+sensors and app actions. If the app's optional power tray icon is on, turn it
+off in the app to avoid a second wattage display.
 
 ## Requirements
 
@@ -42,9 +46,10 @@ This widget reads the item over DBus directly and takes the tray icon's place.
 - **Rust backend** (`wireview-pro2-qs` binary): prefers the `wireview` hwmon
   chip (full per-pin data) when present and otherwise reads the app's SNI
   `Title` (watts) over the session bus with zbus. Also manages the app process
-  (launch / focus / restart / quit, including Hyprland's lua dispatcher). The
-  JSON status reports `appRunning` independently of the device reading, so the
-  widget can show live watts from `wireviewd` without claiming the GUI is up.
+  (launch / SNI Activate / focus / restart / quit, including Hyprland's lua
+  dispatcher). The JSON status reports `appRunning` independently of the
+  device reading, so the widget can show live watts from `wireviewd` without
+  claiming the GUI is up.
   No shelling out to busctl or dbus-send; the only external command is `hyprctl`
   for window management.
 - **QML frontend** (`omarchy/`): a `bar-widget` plugin. `BarWidget.qml` runs
@@ -116,9 +121,8 @@ present.
 ## Usage
 
 - **Bar**: left-click opens the app window — launches it when not running,
-  focuses it when a window exists, and restarts it when the process runs
-  windowless (the app has no SNI `Activate` method and an empty dbusmenu in
-  v1.2.0.0, so a hidden window cannot be revealed any other way).
+  focuses it when a window exists, activates a windowless running instance
+  through its SNI item, and falls back to restarting it if activation fails.
   Right-click opens the details panel.
 - **Panel**: current power draw and app state (running, daemon only, or not
   running), plus Open / Restart / Quit. Restart and Quit hide when the GUI is

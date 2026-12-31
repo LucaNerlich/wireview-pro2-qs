@@ -82,6 +82,47 @@ pub fn title(conn: &Connection, item: &ItemRef) -> Option<String> {
     value.try_into().ok()
 }
 
+/// True when `title` belongs to a WireView app item.
+fn is_wireview_title(title: &str) -> bool {
+    title.starts_with("WireView Pro II")
+}
+
+/// Asks the app's StatusNotifierItem to activate, which shows its main window
+/// when hidden (the app wires SNI `Activate` to `ShowMainWindow`). Returns
+/// true when one of the app's items accepted the call.
+///
+/// Best-effort: older app versions or non-conforming items may ignore it, so
+/// callers keep their process-level fallback when this returns false.
+pub fn activate(conn: &Connection) -> bool {
+    let Some(items) = registered_items(conn) else {
+        return false;
+    };
+    for item in items {
+        let Some(text) = title(conn, &item) else {
+            continue;
+        };
+        if !is_wireview_title(&text) {
+            continue;
+        }
+        let Some(destination) = BusName::try_from(item.service).ok() else {
+            continue;
+        };
+        if conn
+            .call_method(
+                Some(destination),
+                item.path.as_str(),
+                Some(SNI_INTERFACE),
+                "Activate",
+                &(0i32, 0i32),
+            )
+            .is_ok()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Outcome of one read of the app's SNI item.
 #[derive(Debug)]
 pub enum Reading {
@@ -145,7 +186,7 @@ impl SniWatcher {
                 live = Some((item, text));
                 break;
             }
-            if text.starts_with("WireView Pro II") && fallback.is_none() {
+            if is_wireview_title(&text) && fallback.is_none() {
                 fallback = Some((item, text));
             }
         }
@@ -168,6 +209,14 @@ impl SniWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wireview_titles_are_recognized() {
+        assert!(is_wireview_title("WireView Pro II"));
+        assert!(is_wireview_title("WireView Pro II - 43 W"));
+        assert!(!is_wireview_title("Steam"));
+        assert!(!is_wireview_title(""));
+    }
 
     #[test]
     fn splits_registered_path() {

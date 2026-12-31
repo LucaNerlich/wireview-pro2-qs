@@ -1,8 +1,7 @@
 //! Omarchy Quattro backend for the WireView Pro II GPU power monitor.
 //!
-//! Reads the WireView2 app's StatusNotifierItem over DBus (the app violates
-//! the SNI spec so strict tray hosts reject it) and manages the app's process
-//! lifecycle for the QML frontend.
+//! Reads the WireView2 app's StatusNotifierItem over DBus and manages the
+//! app's process lifecycle for the QML frontend.
 
 use clap::{Parser, Subcommand};
 

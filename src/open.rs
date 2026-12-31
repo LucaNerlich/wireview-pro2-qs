@@ -1,8 +1,8 @@
-//! User-facing app actions: open (launch/focus/restart), restart, quit.
+//! User-facing app actions: open (launch/activate/focus/restart), restart, quit.
 
 use std::time::Duration;
 
-use crate::app;
+use crate::{app, sni};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenOutcome {
@@ -10,8 +10,11 @@ pub enum OpenOutcome {
     Launched,
     /// The app was running with a window; it was focused.
     Focused,
-    /// The app was running without a window; it was restarted so the window
-    /// reappears (the app has no way to reveal a hidden window on Linux).
+    /// The app was running without a window; its SNI item was activated to
+    /// show the window.
+    Activated,
+    /// The app was running without a window and could not be activated; it
+    /// was restarted so the window reappears.
     Restarted,
     /// The app is running and no window management is available; left alone.
     LeftAlone,
@@ -40,27 +43,39 @@ pub fn open() -> std::io::Result<OpenOutcome> {
         return Ok(OpenOutcome::Launched);
     }
 
-    match app::window_address() {
-        Some(address) => {
-            app::focus_window(&address);
-            Ok(OpenOutcome::Focused)
-        }
-        None => {
-            // No hyprctl/window: if window management is missing entirely we
-            // cannot improve on the running app, so leave it alone.
-            if !has_hyprctl() {
-                return Ok(OpenOutcome::LeftAlone);
-            }
-            // A freshly launched instance needs a moment to map its window;
-            // a second click during startup must not kill and relaunch it.
-            if app::youngest_age().is_some_and(|age| age < FRESH_INSTANCE_AGE) {
-                return Ok(OpenOutcome::WaitingForWindow);
-            }
-            terminate_all();
-            app::launch()?;
-            Ok(OpenOutcome::Restarted)
-        }
+    if let Some(address) = app::window_address() {
+        app::focus_window(&address);
+        return Ok(OpenOutcome::Focused);
     }
+
+    // A freshly launched instance needs a moment to map its window;
+    // a second click during startup must not kill and relaunch it.
+    if app::youngest_age().is_some_and(|age| age < FRESH_INSTANCE_AGE) {
+        return Ok(OpenOutcome::WaitingForWindow);
+    }
+
+    // The running app can reveal a hidden window over its SNI item without
+    // being killed (needed when StartMinimized would hide a relaunch too).
+    if activate_app() {
+        return Ok(OpenOutcome::Activated);
+    }
+
+    // No hyprctl/window: if window management is missing entirely we
+    // cannot improve on the running app, so leave it alone.
+    if !has_hyprctl() {
+        return Ok(OpenOutcome::LeftAlone);
+    }
+
+    terminate_all();
+    app::launch()?;
+    Ok(OpenOutcome::Restarted)
+}
+
+fn activate_app() -> bool {
+    let Ok(conn) = sni::session() else {
+        return false;
+    };
+    sni::activate(&conn)
 }
 
 /// Kill every WireView instance and start a fresh one.
