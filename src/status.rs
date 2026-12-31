@@ -20,8 +20,6 @@ pub struct Status {
     pub state: State,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub watts: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
     /// Whether `/usr/bin/wireview-linux` is running for this user.
     /// Independent of [`State`]: a live hwmon chip can exist without the GUI.
     #[serde(rename = "appRunning")]
@@ -30,6 +28,49 @@ pub struct Status {
     /// `wireview` hwmon chip rather than the app's SNI title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sensors: Option<Sensors>,
+}
+
+/// Outcome of one status read across the source seam.
+#[derive(Debug)]
+pub enum Reading {
+    /// A complete status, including the app-running fact.
+    Status(Box<Status>),
+    /// The session bus failed; the device state is unknown.
+    Unavailable,
+}
+
+/// What a WireView SNI title says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TitleKind {
+    /// `WireView Pro II - <watts> W` with a finite number.
+    Live(f64),
+    /// A WireView identity title without a usable reading.
+    Identity,
+}
+
+/// Classifies an SNI title; `None` means the title belongs to another app.
+///
+/// This is the single owner of the upstream title grammar used by the SNI
+/// reader, discovery and activation.
+pub fn classify_title(title: Option<&str>) -> Option<TitleKind> {
+    let title = title.map(str::trim).filter(|t| !t.is_empty())?;
+
+    // "NaN" / "inf" parse as f64 but are not real readings; accepting
+    // them would serialize NaN as null and make the watch stream re-emit
+    // the line every poll.
+    if let Some(rest) = title.strip_prefix("WireView Pro II - ")
+        && let Some(number) = rest.strip_suffix(" W")
+        && let Ok(watts) = number.parse::<f64>()
+        && watts.is_finite()
+    {
+        return Some(TitleKind::Live(watts));
+    }
+
+    if title.starts_with("WireView Pro II") {
+        return Some(TitleKind::Identity);
+    }
+
+    None
 }
 
 impl Status {
@@ -45,7 +86,6 @@ impl Status {
         Self {
             state: State::Off,
             watts: None,
-            title: None,
             app_running: false,
             sensors: None,
         }
@@ -79,7 +119,6 @@ impl Status {
         Self {
             state: State::Live,
             watts: Some(watts),
-            title: Some(format!("WireView Pro II - {watts:.1} W")),
             app_running: false,
             sensors: Some(sensors.clone()),
         }
@@ -109,36 +148,26 @@ impl Status {
     /// assert!(status.is_some());
     /// ```
     pub fn from_title(title: Option<&str>) -> Option<Self> {
-        let title = title.map(str::trim).filter(|t| !t.is_empty())?;
+        classify_title(title).map(Self::from)
+    }
+}
 
-        // "NaN" / "inf" parse as f64 but are not real readings; accepting
-        // them would serialize NaN as null and make the watch stream re-emit
-        // the line every poll.
-        if let Some(rest) = title.strip_prefix("WireView Pro II - ")
-            && let Some(number) = rest.strip_suffix(" W")
-            && let Ok(watts) = number.parse::<f64>()
-            && watts.is_finite()
-        {
-            return Some(Self {
+impl From<TitleKind> for Status {
+    fn from(kind: TitleKind) -> Self {
+        match kind {
+            TitleKind::Live(watts) => Self {
                 state: State::Live,
                 watts: Some(watts),
-                title: Some(title.to_string()),
                 app_running: false,
                 sensors: None,
-            });
-        }
-
-        if title.starts_with("WireView Pro II") {
-            return Some(Self {
+            },
+            TitleKind::Identity => Self {
                 state: State::Na,
                 watts: None,
-                title: Some(title.to_string()),
                 app_running: false,
                 sensors: None,
-            });
+            },
         }
-
-        None
     }
 }
 
@@ -147,11 +176,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn classifies_titles() {
+        assert_eq!(
+            classify_title(Some("WireView Pro II - 43 W")),
+            Some(TitleKind::Live(43.0))
+        );
+        assert_eq!(
+            classify_title(Some("WireView Pro II")),
+            Some(TitleKind::Identity)
+        );
+        assert_eq!(classify_title(Some("Steam")), None);
+        assert_eq!(classify_title(None), None);
+    }
+
+    #[test]
     fn parses_live_reading() {
         let s = Status::from_title(Some("WireView Pro II - 43 W")).unwrap();
         assert_eq!(s.state, State::Live);
         assert_eq!(s.watts, Some(43.0));
-        assert_eq!(s.title.as_deref(), Some("WireView Pro II - 43 W"));
         assert!(!s.app_running);
     }
 
@@ -206,7 +248,6 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed["state"], "live");
         assert_eq!(parsed["watts"], 43.0);
-        assert_eq!(parsed["title"], "WireView Pro II - 43 W");
         assert_eq!(parsed["appRunning"], true);
     }
 

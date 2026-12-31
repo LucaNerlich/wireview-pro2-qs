@@ -15,35 +15,30 @@ eq(Model.parseLine("not json"), null, "garbage line");
 eq(Model.parseLine('{"state":"live"}'), {
   state: "live",
   watts: NaN,
-  title: "",
   appRunning: false,
   sensors: null
 }, "live without watts stays live");
 eq(Model.parseLine('{"state":"live","watts":43.2,"title":"WireView Pro II - 43.2 W"}'), {
   state: "live",
   watts: 43.2,
-  title: "WireView Pro II - 43.2 W",
   appRunning: false,
   sensors: null
-}, "live with watts");
+}, "live with watts (title is not part of the status object)");
 eq(Model.parseLine('{"state":"live","watts":43.2,"appRunning":true}'), {
   state: "live",
   watts: 43.2,
-  title: "",
   appRunning: true,
   sensors: null
 }, "appRunning true");
 eq(Model.parseLine('{"state":"na","title":"WireView Pro II"}'), {
   state: "na",
   watts: NaN,
-  title: "WireView Pro II",
   appRunning: false,
   sensors: null
-}, "na carries title");
+}, "na");
 eq(Model.parseLine('{"state":"off"}'), {
   state: "off",
   watts: NaN,
-  title: "",
   appRunning: false,
   sensors: null
 }, "off");
@@ -51,33 +46,21 @@ eq(Model.parseLine('{"state":"weird"}'), null, "unknown state rejected");
 eq(Model.parseLine('{"state":"live","watts":"43"}'), {
   state: "live",
   watts: NaN,
-  title: "",
   appRunning: false,
   sensors: null
 }, "non-numeric watts ignored");
 eq(Model.parseLine('{"state":"live","watts":43,"title":"<img src=x onerror=alert(1)>"}'), {
   state: "live",
   watts: 43,
-  title: "",
   appRunning: false,
   sensors: null
-}, "html title dropped");
-eq(Model.parseLine('{"state":"na","title":"WireView Pro II <b>x</b>"}'), {
-  state: "na",
+}, "title field is ignored");
+eq(Model.emptyStatus(), {
+  state: "off",
   watts: NaN,
-  title: "",
   appRunning: false,
   sensors: null
-}, "html na title dropped");
-eq(Model.parseLine('{"state":"na","title":"WireView Pro II &amp; tray"}'), {
-  state: "na",
-  watts: NaN,
-  title: "",
-  appRunning: false,
-  sensors: null
-}, "entity title dropped");
-eq(Model.safeTitle("WireView Pro II - 43.2 W"), "WireView Pro II - 43.2 W", "plain title kept");
-eq(Model.safeTitle("<b>x</b>"), "", "safeTitle strips tags");
+}, "empty status is off");
 
 const sensorsLine = Model.parseLine(
   '{"state":"live","watts":108.05,"appRunning":false,"sensors":{"voltageV":[12.0,12.1],"currentA":[1.5,1.6],"powerW":[18.0,19.36],"sumCurrentA":3.1,"sumPowerW":108.05,"tempInC":34.5,"tempOutC":null,"ext1C":null,"ext2C":null,"fanDuty":75,"faultStatus":0,"faultLog":0,"psuCapW":600}}'
@@ -203,6 +186,8 @@ eq(Model.faultAlert({ sensors: { faultStatus: 0 } }), null, "zero mask is not an
 eq(Model.faultAlert({ sensors: { faultStatus: 0x04 } }).headline, "WireView Pro II fault", "ocp headline");
 eq(Model.faultAlert({ sensors: { faultStatus: 0x04 } }).body, "Over-Current", "ocp body");
 eq(Model.faultAlert({ sensors: { faultStatus: 0x04 } }).key, "Over-Current", "ocp key");
+eq(Model.faultAlert({ sensors: { faultStatus: 0x04 } }).baseKey, "Over-Current", "ocp base key");
+eq(Model.faultAlert({ sensors: { faultStatus: 0x04 } }).imbalanceOnly, false, "ocp is not imbalance-only");
 eq(Model.faultAlert({ sensors: { faultStatus: 0x20, currentA: [9, 1, 1, 1, 1, 1] } }).key,
   "Current Imbalance@0", "device bit is not duplicated");
 assert.ok(
@@ -285,8 +270,8 @@ eq(Model.imbalancePresent(imbalanceStatus), true, "computed imbalance detected")
 eq(Model.imbalancePresent({ sensors: { faultStatus: 0x20 } }), true, "firmware imbalance bit detected");
 eq(Model.imbalancePresent(null), false, "null status shows no imbalance");
 
-eq(Model.isImbalanceOnlyAlert({ key: "Current Imbalance@0" }), true, "sole imbalance alert");
-eq(Model.isImbalanceOnlyAlert({ key: "Over-Current|Current Imbalance" }), false, "mixed alert is not imbalance-only");
+eq(Model.isImbalanceOnlyAlert(Model.faultAlert({ sensors: { faultStatus: 0x20 } })), true, "sole imbalance alert");
+eq(Model.isImbalanceOnlyAlert(Model.faultAlert({ sensors: { faultStatus: 0x04, currentA: [9, 1, 1, 1, 1, 1] } })), false, "mixed alert is not imbalance-only");
 eq(Model.isImbalanceOnlyAlert(null), false, "null alert is not imbalance-only");
 
 // computeNotifyState persistence gate: an imbalance must hold for N consecutive
@@ -357,5 +342,44 @@ eq(Model.isImbalanceOnlyAlert(g6.alert), false, "mixed alert detected as such");
 let legacyGate = { lastFaultKey: "", faultFreeStreak: 0, lastNotifyAt: 0 };
 let g7 = Model.computeNotifyState(imbalanceStatus, legacyGate, 3, 60000, 1000);
 eq(g7.shouldNotify, true, "default parameter notifies on first sight");
+
+// notification state object is stored wholesale
+eq(Model.emptyNotifyState(), {
+  lastFaultKey: "",
+  lastBaseKey: "",
+  faultFreeStreak: 0,
+  lastNotifyAt: 0,
+  imbalanceStreak: 0
+}, "empty notification state");
+
+// process supervisor spawn-failure state machine
+
+// action-style retry once before counting a failure
+const retry = Model.processSpawnFailure({ failures: 0, fallback: false, retried: false }, 2, true);
+eq(retry.retry, true, "action retries first spawn failure");
+eq(retry.failures, 0, "retry does not count a failure");
+eq(retry.retried, true, "retry flag set");
+
+const actionFail = Model.processSpawnFailure(retry, 2, true);
+eq(actionFail.retry, false, "second failure does not retry");
+eq(actionFail.failures, 1, "second failure increments failures");
+eq(actionFail.retried, false, "retry flag reset after final failure");
+eq(actionFail.fallback, false, "no flip before threshold");
+
+const secondClickRetry = Model.processSpawnFailure(actionFail, 2, true);
+eq(secondClickRetry.retry, true, "next action attempt retries its first spawn failure");
+eq(secondClickRetry.failures, 1, "retry leaves the prior failure count untouched");
+const actionFlip = Model.processSpawnFailure(secondClickRetry, 2, true);
+eq(actionFlip.failures, 0, "threshold resets failure counter");
+eq(actionFlip.fallback, true, "threshold flips fallback");
+
+// watch-style: count every spawn failure, no retry
+const watchFail1 = Model.processSpawnFailure({ failures: 0, fallback: false, retried: false }, 2, false);
+eq(watchFail1.retry, false, "watch does not retry");
+eq(watchFail1.failures, 1, "watch counts first spawn failure");
+const watchFail2 = Model.processSpawnFailure(watchFail1, 2, false);
+eq(watchFail2.failures, 0, "watch resets failure count at threshold");
+eq(watchFail2.fallback, true, "watch switches binary");
+eq(watchFail2.retried, false, "watch has no retry state");
 
 console.log("model.test.mjs: all assertions passed");

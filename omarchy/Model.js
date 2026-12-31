@@ -26,21 +26,18 @@ function parseLine(line) {
   return {
     state: state,
     watts: state === "live" ? watts : NaN,
-    title: safeTitle(parsed.title),
     appRunning: parsed.appRunning === true,
     sensors: parsed.sensors || null
   };
 }
 
-// Qt Text defaults can treat a string that looks like HTML as rich text
-// (Text.AutoText). The watch line is untrusted from QML's point of view
-// (PATH fallback binary, a swapped SNI Title), so drop markup rather than
-// let it reach PanelHero / Text.
-function safeTitle(value) {
-  if (typeof value !== "string") return "";
-  if (value.indexOf("<") !== -1 || value.indexOf(">") !== -1 || value.indexOf("&") !== -1)
-    return "";
-  return value;
+function emptyStatus() {
+  return {
+    state: "off",
+    watts: NaN,
+    appRunning: false,
+    sensors: null
+  };
 }
 
 function formatWatts(watts) {
@@ -163,11 +160,14 @@ function faultAlert(status) {
   if (stats && stats.warn)
     body += " — pin " + (stats.maxIndex + 1) + " at " + fmt(stats.maxA, 1) + " A";
 
+  var baseKey = names.join("|");
   return {
     // The hot-pin index is part of the key so that a moved hotspot (e.g.
     // pin 1 -> pin 3) re-notifies once instead of being swallowed as an
     // unchanged "Current Imbalance" alert.
-    key: names.join("|") + (stats && stats.warn ? "@" + stats.maxIndex : ""),
+    key: baseKey + (stats && stats.warn ? "@" + stats.maxIndex : ""),
+    baseKey: baseKey,
+    imbalanceOnly: names.every(function(name) { return name === "Current Imbalance"; }),
     headline: "WireView Pro II fault",
     body: body
   };
@@ -342,12 +342,7 @@ function imbalancePresent(status) {
  * @return {boolean} `true` when the alert is solely a Current Imbalance, `false` otherwise.
  */
 function isImbalanceOnlyAlert(alert) {
-  if (!alert) return false;
-  var names = String(alert.key).split("@")[0].split("|");
-  for (var i = 0; i < names.length; i++) {
-    if (names[i] !== "Current Imbalance") return false;
-  }
-  return true;
+  return !!(alert && alert.imbalanceOnly);
 }
 
 /**
@@ -403,11 +398,24 @@ function pinIsHot(sensors, index) {
  * @param {number} [imbalanceConfirmStreak] - Consecutive imbalance readings required before an imbalance-only alert may notify (default 1 = notify on first sight).
  * @returns {Object} New state with { lastFaultKey, faultFreeStreak, lastNotifyAt, imbalanceStreak, shouldNotify, alert }.
  */
+function emptyNotifyState() {
+  return {
+    lastFaultKey: "",
+    lastBaseKey: "",
+    faultFreeStreak: 0,
+    lastNotifyAt: 0,
+    imbalanceStreak: 0
+  };
+}
+
 function computeNotifyState(status, state, faultClearStreak, notifyCooldownMs, nowMs, imbalanceConfirmStreak) {
   var alert = faultAlert(status);
   var confirmStreak = Math.max(1, Math.floor(Number(imbalanceConfirmStreak) || 1));
   var newState = {
-    lastFaultKey: state.lastFaultKey,
+    lastFaultKey: state.lastFaultKey || "",
+    lastBaseKey: state.lastBaseKey !== undefined
+      ? state.lastBaseKey
+      : String(state.lastFaultKey || "").split("@")[0],
     faultFreeStreak: state.faultFreeStreak,
     lastNotifyAt: state.lastNotifyAt,
     imbalanceStreak: 0,
@@ -419,6 +427,7 @@ function computeNotifyState(status, state, faultClearStreak, notifyCooldownMs, n
     newState.faultFreeStreak = state.faultFreeStreak + 1;
     if (newState.faultFreeStreak >= faultClearStreak) {
       newState.lastFaultKey = "";
+      newState.lastBaseKey = "";
     }
     return newState;
   }
@@ -440,13 +449,14 @@ function computeNotifyState(status, state, faultClearStreak, notifyCooldownMs, n
     return newState;
   }
 
-  // A genuinely new fault family (base name before "@") is urgent news and
-  // bypasses the cooldown; only the very first notification ever (and a
-  // moved hot pin within one family) must wait it out.
-  var base = key.split("@")[0];
-  var lastBase = String(state.lastFaultKey || "").split("@")[0];
+  // A genuinely new fault family is urgent news and bypasses the cooldown;
+  // only the very first notification ever (and a moved hot pin within one
+  // family) must wait it out.
+  var base = String(alert.baseKey || key);
+  var lastBase = newState.lastBaseKey;
   if (state.lastNotifyAt > 0 && lastBase !== "" && base !== lastBase) {
     newState.lastFaultKey = key;
+    newState.lastBaseKey = base;
     newState.lastNotifyAt = nowMs;
     newState.shouldNotify = true;
     newState.alert = alert;
@@ -458,18 +468,44 @@ function computeNotifyState(status, state, faultClearStreak, notifyCooldownMs, n
   }
 
   newState.lastFaultKey = key;
+  newState.lastBaseKey = base;
   newState.lastNotifyAt = nowMs;
   newState.shouldNotify = true;
   newState.alert = alert;
   return newState;
 }
 
+function processSpawnFailure(state, threshold, retrySpawnOnce) {
+  var failures = Number(state.failures) || 0;
+  var fallback = state.fallback === true;
+  var retried = state.retried === true;
+  if (retrySpawnOnce && !retried) {
+    return {
+      failures: failures,
+      fallback: fallback,
+      retried: true,
+      retry: true
+    };
+  }
+  failures += 1;
+  if (failures >= threshold) {
+    failures = 0;
+    fallback = !fallback;
+  }
+  return {
+    failures: failures,
+    fallback: fallback,
+    retried: false,
+    retry: false
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    parseLine, formatWatts, labelWatts, labelText, tooltipText, stateLine, appLine,
+    parseLine, emptyStatus, formatWatts, labelWatts, labelText, tooltipText, stateLine, appLine,
     hasSensors, hasLiveFault, fmt, fmtTemp, fmtFan, fmtFault, fmtFaultNames,
-    namedFaults,     pinStats, pinPower, imbalanceLine, pinIsHot, safeTitle,
-    faultAlert, notifyCommand, computeNotifyState,
+    namedFaults, pinStats, pinPower, imbalanceLine, pinIsHot,
+    faultAlert, notifyCommand, emptyNotifyState, computeNotifyState, processSpawnFailure,
     imbalancePresent, isImbalanceOnlyAlert
   };
 }

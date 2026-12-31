@@ -1,14 +1,14 @@
 //! Process and window management for the WireView2 app.
 
-use std::ffi::CString;
-use std::fs::{self, File};
-use std::io::Read;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::fs;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::pinned_dir::PinnedDir;
 
 /// Path of the WireView2 app binary this widget launches and monitors.
 pub const APP_BINARY: &str = "/usr/bin/wireview-linux";
@@ -55,78 +55,7 @@ fn exe_is_app(link: &[u8], app: &Path) -> bool {
 #[derive(Debug)]
 struct ScannedPid {
     pid: i32,
-    pidfd: OwnedFd,
-}
-
-fn open_proc_dir(pid: i32) -> Option<OwnedFd> {
-    let path = CString::new(format!("/proc/{pid}")).ok()?;
-    // SAFETY: path is a valid C string; open fails with -1 on error.
-    let fd = unsafe {
-        libc::open(
-            path.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        return None;
-    }
-    // SAFETY: fd is a newly opened directory we own.
-    Some(unsafe { OwnedFd::from_raw_fd(fd) })
-}
-
-fn owner_uid(pidfd: &OwnedFd) -> Option<u32> {
-    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: fstat writes a complete stat buffer on success.
-    let rc = unsafe { libc::fstat(pidfd.as_raw_fd(), st.as_mut_ptr()) };
-    if rc < 0 {
-        return None;
-    }
-    // SAFETY: fstat initialized st.
-    Some(unsafe { st.assume_init() }.st_uid)
-}
-
-fn read_proc_entry(pidfd: &OwnedFd, name: &str) -> Option<Vec<u8>> {
-    let name = CString::new(name).ok()?;
-    // SAFETY: pidfd is an open /proc/<pid> directory; name is a valid C string.
-    let fd = unsafe {
-        libc::openat(
-            pidfd.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if fd < 0 {
-        return None;
-    }
-    // SAFETY: fd is a newly opened file we own.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    let mut buf = Vec::new();
-    file.read_to_end(&mut buf).ok()?;
-    Some(buf)
-}
-
-/// Reads a symlink inside the pinned `/proc/<pid>` directory (e.g. `exe`).
-fn readlink_entry(pidfd: &OwnedFd, name: &str) -> Option<Vec<u8>> {
-    let name = CString::new(name).ok()?;
-    let mut buf = [0u8; 4096];
-    // SAFETY: pidfd is an open directory, name is a valid C string, and buf
-    // is writable for its full length.
-    let n = unsafe {
-        libc::readlinkat(
-            pidfd.as_raw_fd(),
-            name.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-        )
-    };
-    if n < 0 {
-        return None;
-    }
-    let n = usize::try_from(n).ok()?;
-    if n >= buf.len() {
-        return None;
-    }
-    Some(buf[..n].to_vec())
+    pidfd: PinnedDir,
 }
 
 /// True when `pidfd` (a `/proc/<pid>` directory) belongs to the current
@@ -134,25 +63,27 @@ fn readlink_entry(pidfd: &OwnedFd, name: &str) -> Option<Vec<u8>> {
 /// the kernel-resolved `/proc/<pid>/exe` target equals the canonical app
 /// binary. Reads go through the directory fd so they cannot observe a later
 /// occupant of the same pid.
-fn is_wireview_dir(pidfd: &OwnedFd) -> bool {
+fn is_wireview_dir(pidfd: &PinnedDir) -> bool {
     // Other users' processes can never be signalled; skip them so the
     // termination loop does not spin on EPERM until its timeout.
     // SAFETY: getuid has no preconditions.
-    if owner_uid(pidfd) != Some(unsafe { libc::getuid() }) {
+    if pidfd.owner_uid() != Some(unsafe { libc::getuid() }) {
         return false;
     }
-    if let Some(cmdline) = read_proc_entry(pidfd, "cmdline")
+    if let Some(cmdline) = pidfd.read("cmdline")
         && is_wireview_cmdline(&cmdline)
     {
         return true;
     }
-    readlink_entry(pidfd, "exe").is_some_and(|link| exe_is_app(&link, canonical_app_binary()))
+    pidfd
+        .readlink("exe")
+        .is_some_and(|link| exe_is_app(&link, canonical_app_binary()))
 }
 
 /// Pin `pid` when it still looks like the app. The returned pidfd is what
 /// later signals use; a recycled pid cannot steal it.
 fn identify(pid: i32) -> Option<ScannedPid> {
-    let pidfd = open_proc_dir(pid)?;
+    let pidfd = PinnedDir::open(Path::new(&format!("/proc/{pid}")))?;
     if !is_wireview_dir(&pidfd) {
         return None;
     }
@@ -166,7 +97,7 @@ fn is_same_wireview(scanned: &ScannedPid) -> bool {
     pidfd_send_signal(&scanned.pidfd, 0)
 }
 
-fn pidfd_send_signal(pidfd: &OwnedFd, sig: i32) -> bool {
+fn pidfd_send_signal(pidfd: &PinnedDir, sig: i32) -> bool {
     // SAFETY: pidfd is a `/proc/<pid>` directory fd, which the kernel
     // accepts as a pidfd. A null info pointer asks it to build a standard
     // siginfo. Failure (ESRCH, ENOSYS, …) must not fall back to kill(2):
@@ -257,8 +188,8 @@ fn age_from_stat(uptime_secs: f64, ticks_per_sec: f64, stat: &str) -> Option<f64
     Some((uptime_secs - start_ticks / ticks_per_sec).max(0.0))
 }
 
-fn age_of_pidfd(pidfd: &OwnedFd, uptime_secs: f64, ticks: f64) -> Option<f64> {
-    let stat = read_proc_entry(pidfd, "stat")?;
+fn age_of_pidfd(pidfd: &PinnedDir, uptime_secs: f64, ticks: f64) -> Option<f64> {
+    let stat = pidfd.read("stat")?;
     let stat = std::str::from_utf8(&stat).ok()?;
     age_from_stat(uptime_secs, ticks, stat)
 }
@@ -483,7 +414,7 @@ mod tests {
             "must not wait out the timeout on an unrelated pid"
         );
 
-        let pidfd = open_proc_dir(pid).expect("sleep process has a /proc dir");
+        let pidfd = PinnedDir::open(format!("/proc/{pid}")).expect("sleep process has a /proc dir");
         assert!(!is_wireview_dir(&pidfd));
         assert!(identify(pid).is_none());
         assert!(
@@ -498,7 +429,7 @@ mod tests {
     #[test]
     fn pidfd_signals_the_process_it_refers_to() {
         let mut child = spawn_sleep();
-        let pidfd = open_proc_dir(child.id() as i32).expect("open /proc dir");
+        let pidfd = PinnedDir::open(format!("/proc/{}", child.id())).expect("open /proc dir");
         assert!(pidfd_send_signal(&pidfd, libc::SIGTERM));
         let status = child.wait().expect("wait");
         assert!(!status.success(), "sleep must exit from SIGTERM");
@@ -507,7 +438,7 @@ mod tests {
     #[test]
     fn pidfd_does_not_signal_a_later_process() {
         let mut first = spawn_sleep();
-        let pidfd = open_proc_dir(first.id() as i32).expect("open /proc dir");
+        let pidfd = PinnedDir::open(format!("/proc/{}", first.id())).expect("open /proc dir");
         first.kill().expect("kill first");
         first.wait().expect("wait first");
 
@@ -542,7 +473,7 @@ mod tests {
     fn non_wireview_process_is_not_identified() {
         assert!(identify(i32::MAX).is_none());
         assert!(identify(1).is_none());
-        if let Some(pidfd) = open_proc_dir(1) {
+        if let Some(pidfd) = PinnedDir::open("/proc/1") {
             assert!(!is_wireview_dir(&pidfd));
         }
     }
@@ -578,13 +509,13 @@ mod tests {
     #[test]
     fn pinned_stat_does_not_observe_a_later_process() {
         let mut first = spawn_sleep();
-        let pidfd = open_proc_dir(first.id() as i32).expect("open /proc dir");
+        let pidfd = PinnedDir::open(format!("/proc/{}", first.id())).expect("open /proc dir");
         first.kill().expect("kill first");
         first.wait().expect("wait first");
 
         let mut second = spawn_sleep();
         assert!(
-            read_proc_entry(&pidfd, "stat").is_none(),
+            pidfd.read("stat").is_none(),
             "openat on a reaped proc dir must not read a later occupant's stat"
         );
         assert!(age_of_pidfd(&pidfd, 100.0, 100.0).is_none());

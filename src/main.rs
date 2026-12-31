@@ -5,7 +5,7 @@
 
 use clap::{Parser, Subcommand};
 
-use wireview_pro2_qs::{current, open, sni, watch};
+use wireview_pro2_qs::{current, open, watch};
 
 #[derive(Parser)]
 #[command(
@@ -38,8 +38,7 @@ enum Command {
 fn main() {
     match Cli::parse().command {
         Command::Status => {
-            let connection = sni::session().ok();
-            let status = current::current_status(connection.as_ref());
+            let status = current::current_status();
             println!(
                 "{}",
                 serde_json::to_string(&status).expect("status serializes")

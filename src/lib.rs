@@ -12,6 +12,7 @@ pub mod app;
 pub mod current;
 pub mod hwmon;
 pub mod open;
+pub mod pinned_dir;
 pub mod sni;
 pub mod status;
 pub mod watch;

@@ -32,31 +32,14 @@ BarWidget {
   readonly property string bundledBinary: root.decodeFileUrl(
     Qt.resolvedUrl("bin/wireview-pro2-qs").toString())
   readonly property int fallbackThreshold: 2
-  property bool watchFallback: false
-  property bool actionFallback: false
-  property int watchFailures: 0
-  property int actionFailures: 0
-  readonly property string watchBinary: watchFallback ? "wireview-pro2-qs" : bundledBinary
-  readonly property string actionBinary: actionFallback ? "wireview-pro2-qs" : bundledBinary
   property string pendingAction: ""
 
   readonly property var panelItem: panelLoader.item
   readonly property bool opened: panelItem ? panelItem.opened === true : false
 
-  property string statusState: "off"
-  property bool appRunning: false
-  property real watts: NaN
-  property string title: ""
-  property var sensors: null
+  property var status: Model.emptyStatus()
 
   readonly property bool hideWhenOff: setting("hideWhenOff", false) === true
-  readonly property var status: ({
-    state: root.statusState,
-    watts: root.watts,
-    title: root.title,
-    appRunning: root.appRunning,
-    sensors: root.sensors
-  })
   readonly property string labelText: Model.labelText(status)
   readonly property string tooltipText: Model.tooltipText(status)
   readonly property bool hasLiveFault: Model.hasLiveFault(status)
@@ -66,7 +49,6 @@ BarWidget {
   function close() { if (panelItem) panelItem.close() }
   function toggle() { if (panelItem) panelItem.toggle() }
 
-  property string lastFaultKey: ""
   // Hysteresis against threshold flapping: a fault must stay clear for this
   // many consecutive readings before the same fault may notify again, and
   // any two notifications are separated by at least notifyCooldownMs.
@@ -76,49 +58,28 @@ BarWidget {
   // consecutive readings (~seconds at the watcher's fixed 1 Hz poll) before it
   // may raise a notification, so momentary load transients stay silent.
   readonly property int imbalanceConfirmStreak: 5
-  property int faultFreeStreak: 0
-  property double lastNotifyAt: 0
-  property int imbalanceStreak: 0
+  property var notifyState: Model.emptyNotifyState()
   property var pendingNotify: null
 
   function applyLine(line) {
     var parsed = Model.parseLine(String(line || ""))
     if (!parsed) return
-    root.statusState = parsed.state
-    root.appRunning = parsed.appRunning === true
-    root.watts = parsed.state === "live" ? parsed.watts : NaN
-    root.title = parsed.title
-    root.sensors = parsed.sensors || null
-    root.maybeNotify({
-      state: root.statusState,
-      watts: root.watts,
-      title: root.title,
-      appRunning: root.appRunning,
-      sensors: root.sensors
-    })
+    root.status = parsed
+    root.maybeNotify(parsed)
   }
 
   function maybeNotify(status) {
-    var currentState = {
-      lastFaultKey: root.lastFaultKey,
-      faultFreeStreak: root.faultFreeStreak,
-      lastNotifyAt: root.lastNotifyAt,
-      imbalanceStreak: root.imbalanceStreak
-    }
-    var newState = Model.computeNotifyState(
+    var next = Model.computeNotifyState(
       status,
-      currentState,
+      root.notifyState,
       root.faultClearStreak,
       root.notifyCooldownMs,
       Date.now(),
       root.imbalanceConfirmStreak
     )
-    root.lastFaultKey = newState.lastFaultKey
-    root.faultFreeStreak = newState.faultFreeStreak
-    root.lastNotifyAt = newState.lastNotifyAt
-    root.imbalanceStreak = newState.imbalanceStreak
-    if (newState.shouldNotify) {
-      root.pendingNotify = newState.alert
+    root.notifyState = next
+    if (next.shouldNotify) {
+      root.pendingNotify = next.alert
       root.flushNotify()
     } else if (!Model.faultAlert(status)) {
       // Clear pending notification when no fault is present
@@ -175,13 +136,10 @@ BarWidget {
   }
 
   function clearStatus() {
-    root.statusState = "off"
-    root.appRunning = false
-    root.watts = NaN
-    root.sensors = null
-    // Preserve notification state (lastNotifyAt, faultFreeStreak, lastFaultKey,
-    // imbalanceStreak) across transient watcher exits and failed starts. They
-    // are only reset during genuine first-time initialization
+    root.status = Model.emptyStatus()
+    // Preserve notification state (lastFaultKey, faultFreeStreak,
+    // lastNotifyAt, imbalanceStreak) across transient watcher exits and failed
+    // starts. They are only reset during genuine first-time initialization
     // (Component.onCompleted path).
     root.pendingNotify = null
   }
@@ -189,9 +147,7 @@ BarWidget {
   function runAction(action) {
     if (actionProc.running) return
     root.pendingAction = action
-    actionProc.retried = false
-    actionProc.command = [root.actionBinary, action]
-    actionProc.running = true
+    actionProc.run(action)
   }
 
   function injectPanel() {
@@ -203,14 +159,14 @@ BarWidget {
     if ("hostWidget" in target) target.hostWidget = root
   }
 
-  visible: !hideWhenOff || root.appRunning
+  visible: !hideWhenOff || root.status.appRunning
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
   onBarChanged: injectPanel()
   onSettingsChanged: injectPanel()
 
-  Component.onCompleted: watchProc.running = true
+  Component.onCompleted: watchProc.start()
 
   Loader {
     id: panelLoader
@@ -223,59 +179,23 @@ BarWidget {
     }
   }
 
-  Process {
+  BackendProcess {
     id: watchProc
-    command: [root.watchBinary, "watch"]
-    // True between a successful start and the process exiting. A `running`
-    // false edge without it means the spawn failed: Quickshell then emits
-    // neither started nor exited, so onExited would never retry.
-    property bool startedOnce: false
-    stdout: SplitParser {
-      onRead: function(line) { root.applyLine(line) }
-    }
-    onStarted: {
-      watchProc.startedOnce = true
-      root.watchFailures = 0
-    }
-    onExited: {
-      root.clearStatus()
-      watchRestartTimer.restart()
-    }
-    onRunningChanged: {
-      if (watchProc.running) return
-      var failedStart = !watchProc.startedOnce
-      watchProc.startedOnce = false
-      if (failedStart) {
-        root.clearStatus()
-        root.watchFailures += 1
-        if (root.watchFailures >= root.fallbackThreshold) {
-          root.watchFailures = 0
-          root.watchFallback = !root.watchFallback
-        }
-      }
-      watchRestartTimer.restart()
-    }
+    bundledBinary: root.bundledBinary
+    subcommand: "watch"
+    fallbackThreshold: root.fallbackThreshold
+    restartDelay: 5000
+    onLineRead: function(line) { root.applyLine(line) }
+    onProcessDone: function(exitCode) { root.clearStatus() }
+    onProcessSpawnFailed: root.clearStatus()
   }
 
-  Timer {
-    id: watchRestartTimer
-    interval: 5000
-    repeat: false
-    onTriggered: watchProc.running = true
-  }
-
-  Process {
+  BackendProcess {
     id: actionProc
-    // Same spawn-failure detection as watchProc. An action is retried once
-    // per click on the current binary; only repeated failures across clicks
-    // switch the binary, independently of the watch process.
-    property bool startedOnce: false
-    property bool retried: false
-    onStarted: {
-      actionProc.startedOnce = true
-      root.actionFailures = 0
-    }
-    onExited: function(exitCode) {
+    bundledBinary: root.bundledBinary
+    fallbackThreshold: root.fallbackThreshold
+    retrySpawnOnce: true
+    onProcessDone: function(exitCode) {
       // The backend exits non-zero when an action could not be carried out
       // (app missing, spawn refused); surface it instead of failing silently.
       var action = root.pendingAction
@@ -283,25 +203,7 @@ BarWidget {
       if (exitCode === 0 || action === "") return
       root.warnActionFailed(action, exitCode)
     }
-    onRunningChanged: {
-      if (actionProc.running) return
-      var failedStart = !actionProc.startedOnce
-      actionProc.startedOnce = false
-      if (!failedStart || root.pendingAction === "") return
-      if (actionProc.retried) {
-        actionProc.retried = false
-        root.pendingAction = ""
-        root.actionFailures += 1
-        if (root.actionFailures >= root.fallbackThreshold) {
-          root.actionFailures = 0
-          root.actionFallback = !root.actionFallback
-        }
-        return
-      }
-      actionProc.retried = true
-      actionProc.command = [root.actionBinary, root.pendingAction]
-      actionProc.running = true
-    }
+    onProcessSpawnFailed: root.pendingAction = ""
   }
 
   Process {
@@ -320,7 +222,7 @@ BarWidget {
     text: root.labelText
     foreground: root.hasLiveFault ? root.urgent : Color.bar.text
     activeColor: Color.bar.active
-    active: root.statusState === "na" || root.hasLiveFault
+    active: root.status.state === "na" || root.hasLiveFault
     horizontalMargin: 8.5
     verticalPadding: 6
     tooltipText: root.tooltipText

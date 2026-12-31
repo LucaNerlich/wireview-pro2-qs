@@ -163,9 +163,9 @@ wireview-pro2-qs quit      # kill every instance
 Status lines:
 
 ```json
-{"state":"live","watts":43.2,"appRunning":true,"title":"WireView Pro II - 43.2 W"}
+{"state":"live","watts":43.2,"appRunning":true}
 {"state":"live","watts":108.05,"appRunning":false,"sensors":{"voltageV":[12.0,12.1],"currentA":[1.5,1.6],"powerW":[18.0,19.36],"sumCurrentA":3.1,"sumPowerW":108.05,"tempInC":34.5,"tempOutC":null,"ext1C":null,"ext2C":null,"fanDuty":75,"faultStatus":0,"faultLog":0,"psuCapW":600}}
-{"state":"na","appRunning":true,"title":"WireView Pro II"}
+{"state":"na","appRunning":true}
 {"state":"off","appRunning":false}
 ```
 
@@ -177,7 +177,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 node omarchy/model.test.mjs
 omarchy plugin validate .
-qmllint -I "$OMARCHY_PATH/shell" omarchy/BarWidget.qml omarchy/Panel.qml
+qmllint -I "$OMARCHY_PATH/shell" omarchy/BarWidget.qml omarchy/Panel.qml omarchy/BackendProcess.qml
 ```
 
 `make bundle` rebuilds the statically linked backend into `omarchy/bin/` and
