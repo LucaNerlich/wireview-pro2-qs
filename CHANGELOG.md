@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-31
+
+### Added
+
+- Left-click/Open now asks the running WireView2 app's StatusNotifierItem
+  to show its hidden window via SNI `Activate` before falling back to a
+  restart, so `StartMinimized` instances open without being killed.
+
+### Changed
+
+- **Breaking:** `status` and `watch` JSON lines no longer include the `title`
+  field. The widget never displayed it; the SNI title stays internal to item
+  identification.
+- Deepened the backend and QML seams: one complete-status reader owns source
+  precedence, the `appRunning` overlay, and SNI reconnect; one title
+  classifier owns the app title grammar; procfs and sysfs reads share one
+  pinned-directory module; QML stores one status object and one notification
+  state object; watch and action processes share one backend supervisor.
+
+### Fixed
+
+- `watch` now reports `appRunning` on live and `na` status lines, matching
+  the one-shot `status` command; previously the overlay only ran on
+  absent/bus-loss outcomes.
+
 ## [1.3.1] - 2026-08-25
 
 ### Fixed
@@ -257,6 +282,7 @@ static backend; fixes the findings of the 2026-08-15 code audit.
   (fmt, clippy, tests, plugin model tests, MSRV), and unit tests for status
   parsing and app process helpers.
 
+[2.0.0]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.3.1...v2.0.0
 [1.2.3]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.2.0...v1.2.1
