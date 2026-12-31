@@ -26,19 +26,7 @@ Panel {
   readonly property color urgent: bar ? bar.urgent : Color.urgent
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  readonly property string statusState: hasWatcher ? String(watcher.statusState || "off") : "off"
-  readonly property bool appRunning: hasWatcher ? watcher.appRunning === true : false
-  readonly property real watts: hasWatcher ? Number(watcher.watts) : NaN
-  readonly property string title: hasWatcher ? String(watcher.title || "") : ""
-  readonly property var sensors: hasWatcher ? (watcher.sensors || null) : null
-
-  readonly property var status: ({
-    state: root.statusState,
-    watts: root.watts,
-    title: root.title,
-    appRunning: root.appRunning,
-    sensors: root.sensors
-  })
+  readonly property var status: hasWatcher && watcher.status ? watcher.status : Model.emptyStatus()
   readonly property string stateLine: Model.stateLine(status)
   readonly property bool hasSensors: Model.hasSensors(status)
   readonly property bool hasLiveFault: Model.hasLiveFault(status)
@@ -85,8 +73,6 @@ Panel {
         width: parent.width
         title: "WireView Pro II"
         meta: root.stateLine
-        // Do not bind the watch-stream `title` here. Qt Text may interpret
-        // HTML as rich text (AutoText); watts already appear in `meta`.
         detail: "Thermal Grizzly GPU power monitor"
         foreground: root.foreground
         fontFamily: root.fontFamily
@@ -94,7 +80,7 @@ Panel {
         iconComponent: Component {
           Text {
             text: "\u26A1"
-            color: root.statusState === "live" && !root.hasLiveFault ? root.foreground : root.urgent
+            color: root.status.state === "live" && !root.hasLiveFault ? root.foreground : root.urgent
             font.family: root.fontFamily
             font.pixelSize: Style.font.display
           }
@@ -115,7 +101,7 @@ Panel {
             PanelActionButton {
               iconText: "\uF4AD"
               tooltipText: "Restart app"
-              visible: root.appRunning
+              visible: root.status.appRunning
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: root.runAction("restart")
@@ -124,7 +110,7 @@ Panel {
             PanelActionButton {
               iconText: "\uF4C5"
               tooltipText: "Quit app"
-              visible: root.appRunning
+              visible: root.status.appRunning
               foreground: root.urgent
               fontFamily: root.fontFamily
               onClicked: root.runAction("quit")
@@ -149,7 +135,7 @@ Panel {
           }
 
           Text {
-            text: root.statusState === "live" ? Model.formatWatts(root.watts) + " W" : "\u2014"
+            text: root.status.state === "live" ? Model.formatWatts(root.status.watts) + " W" : "\u2014"
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -170,7 +156,7 @@ Panel {
 
           Text {
             text: Model.appLine(root.status)
-            color: root.appRunning || root.hasSensors ? root.foreground : root.urgent
+            color: root.status.appRunning || root.hasSensors ? root.foreground : root.urgent
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
             font.bold: true
@@ -195,7 +181,7 @@ Panel {
       id: sensorsColumn
       width: parent.width
       spacing: Style.space(8)
-      readonly property var pinInfo: Model.pinStats(root.sensors)
+      readonly property var pinInfo: Model.pinStats(root.status.sensors)
 
       Text {
         text: "Sensors"
@@ -220,7 +206,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmt(root.sensors.sumCurrentA, 2) + " A"
+            text: Model.fmt(root.status.sensors.sumCurrentA, 2) + " A"
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -240,7 +226,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmt(root.sensors.psuCapW, 0) + " W"
+            text: Model.fmt(root.status.sensors.psuCapW, 0) + " W"
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -265,7 +251,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmtFan(root.sensors.fanDuty)
+            text: Model.fmtFan(root.status.sensors.fanDuty)
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -285,7 +271,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmt(root.sensors.voltageAvgV, 3) + " V"
+            text: Model.fmt(root.status.sensors.voltageAvgV, 3) + " V"
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -310,7 +296,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmtTemp(root.sensors.tempInC)
+            text: Model.fmtTemp(root.status.sensors.tempInC)
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -329,7 +315,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmtTemp(root.sensors.tempOutC)
+            text: Model.fmtTemp(root.status.sensors.tempOutC)
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -348,7 +334,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmtTemp(root.sensors.ext1C)
+            text: Model.fmtTemp(root.status.sensors.ext1C)
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -367,7 +353,7 @@ Panel {
           }
 
           Text {
-            text: Model.fmtTemp(root.sensors.ext2C)
+            text: Model.fmtTemp(root.status.sensors.ext2C)
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
@@ -391,8 +377,8 @@ Panel {
           }
 
           Text {
-            text: Model.fmtFaultNames(root.sensors.faultStatus)
-            color: root.sensors.faultStatus ? root.urgent : root.foreground
+            text: Model.fmtFaultNames(root.status.sensors.faultStatus)
+            color: root.status.sensors.faultStatus ? root.urgent : root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
             wrapMode: Text.WordWrap
@@ -400,8 +386,8 @@ Panel {
           }
 
           Text {
-            visible: !!root.sensors.faultStatus
-            text: Model.fmtFault(root.sensors.faultStatus)
+            visible: !!root.status.sensors.faultStatus
+            text: Model.fmtFault(root.status.sensors.faultStatus)
             color: Qt.darker(root.foreground, 1.5)
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
@@ -420,8 +406,8 @@ Panel {
           }
 
           Text {
-            text: Model.fmtFaultNames(root.sensors.faultLog)
-            color: root.sensors.faultLog ? root.urgent : root.foreground
+            text: Model.fmtFaultNames(root.status.sensors.faultLog)
+            color: root.status.sensors.faultLog ? root.urgent : root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
             wrapMode: Text.WordWrap
@@ -429,8 +415,8 @@ Panel {
           }
 
           Text {
-            visible: !!root.sensors.faultLog
-            text: Model.fmtFault(root.sensors.faultLog)
+            visible: !!root.status.sensors.faultLog
+            text: Model.fmtFault(root.status.sensors.faultLog)
             color: Qt.darker(root.foreground, 1.5)
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
@@ -450,7 +436,7 @@ Panel {
         }
 
         Text {
-          text: Model.imbalanceLine(root.sensors)
+          text: Model.imbalanceLine(root.status.sensors)
           color: sensorsColumn.pinInfo && sensorsColumn.pinInfo.warn
                  ? root.urgent : Qt.darker(root.foreground, 1.5)
           font.family: root.fontFamily
@@ -464,7 +450,7 @@ Panel {
             width: parent.width
             spacing: 0
 
-            readonly property color pinColor: Model.pinIsHot(root.sensors, index)
+            readonly property color pinColor: Model.pinIsHot(root.status.sensors, index)
               ? root.urgent : root.foreground
 
             Text {
@@ -477,7 +463,7 @@ Panel {
 
             Text {
               width: parent.width * 0.26
-              text: Model.fmt(root.sensors.voltageV[index], 3) + " V"
+              text: Model.fmt(root.status.sensors.voltageV[index], 3) + " V"
               color: parent.pinColor
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
@@ -485,7 +471,7 @@ Panel {
 
             Text {
               width: parent.width * 0.26
-              text: Model.fmt(root.sensors.currentA[index], 3) + " A"
+              text: Model.fmt(root.status.sensors.currentA[index], 3) + " A"
               color: parent.pinColor
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
@@ -493,7 +479,7 @@ Panel {
 
             Text {
               width: parent.width * 0.26
-              text: Model.fmt(Model.pinPower(root.sensors, index), 1) + " W"
+              text: Model.fmt(Model.pinPower(root.status.sensors, index), 1) + " W"
               color: parent.pinColor
               font.family: root.fontFamily
               font.pixelSize: Style.font.body

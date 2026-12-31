@@ -11,6 +11,8 @@ use zbus::blocking::connection::Builder;
 use zbus::names::BusName;
 use zbus::zvariant::OwnedValue;
 
+use crate::status::{Reading, Status, TitleKind, classify_title};
+
 pub const SNI_INTERFACE: &str = "org.kde.StatusNotifierItem";
 pub const WATCHER_SERVICE: &str = "org.kde.StatusNotifierWatcher";
 pub const WATCHER_PATH: &str = "/StatusNotifierWatcher";
@@ -82,11 +84,6 @@ pub fn title(conn: &Connection, item: &ItemRef) -> Option<String> {
     value.try_into().ok()
 }
 
-/// True when `title` belongs to a WireView app item.
-fn is_wireview_title(title: &str) -> bool {
-    title.starts_with("WireView Pro II")
-}
-
 /// Asks the app's StatusNotifierItem to activate, which shows its main window
 /// when hidden (the app wires SNI `Activate` to `ShowMainWindow`). Returns
 /// true when one of the app's items accepted the call.
@@ -101,7 +98,7 @@ pub fn activate(conn: &Connection) -> bool {
         let Some(text) = title(conn, &item) else {
             continue;
         };
-        if !is_wireview_title(&text) {
+        if classify_title(Some(&text)).is_none() {
             continue;
         }
         let Some(destination) = BusName::try_from(item.service).ok() else {
@@ -121,17 +118,6 @@ pub fn activate(conn: &Connection) -> bool {
         }
     }
     false
-}
-
-/// Outcome of one read of the app's SNI item.
-#[derive(Debug)]
-pub enum Reading {
-    /// A WireView item answered with a title.
-    Status(Box<crate::status::Status>),
-    /// The watcher answered and lists no WireView item: the app is gone.
-    Absent,
-    /// The bus or a property call failed; the app's presence is unknown.
-    Unavailable,
 }
 
 /// Reads the app's SNI item, caching the live item between polls.
@@ -163,15 +149,15 @@ impl SniWatcher {
     pub fn read_status(&mut self) -> Reading {
         if let Some(item) = self.cached.clone()
             && let Some(text) = title(&self.conn, &item)
-            && let Some(status) = crate::status::Status::from_title(Some(&text))
+            && let Some(status) = Status::from_title(Some(&text))
         {
             return Reading::Status(Box::new(status));
         }
         self.discover()
     }
 
-    /// Scan every registered item. Prefers the dynamic item whose title ends
-    /// in watts; falls back to the static identity item.
+    /// Scan every registered item. Prefers the dynamic item whose title
+    /// classifies as a live reading; falls back to the static identity item.
     fn discover(&mut self) -> Reading {
         let Some(items) = registered_items(&self.conn) else {
             return Reading::Unavailable;
@@ -182,24 +168,25 @@ impl SniWatcher {
             let Some(text) = title(&self.conn, &item) else {
                 continue;
             };
-            if text.starts_with("WireView Pro II - ") && text.ends_with(" W") {
-                live = Some((item, text));
-                break;
-            }
-            if is_wireview_title(&text) && fallback.is_none() {
-                fallback = Some((item, text));
+            match classify_title(Some(&text)) {
+                Some(TitleKind::Live(_)) => {
+                    live = Some((item, text));
+                    break;
+                }
+                Some(TitleKind::Identity) if fallback.is_none() => fallback = Some((item, text)),
+                _ => {}
             }
         }
         match live.or(fallback) {
             None => {
                 self.cached = None;
-                Reading::Absent
+                Reading::Status(Box::new(Status::off()))
             }
             Some((item, text)) => {
                 self.cached = Some(item);
-                match crate::status::Status::from_title(Some(&text)) {
+                match Status::from_title(Some(&text)) {
                     Some(status) => Reading::Status(Box::new(status)),
-                    None => Reading::Absent,
+                    None => Reading::Status(Box::new(Status::off())),
                 }
             }
         }
@@ -209,14 +196,6 @@ impl SniWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn wireview_titles_are_recognized() {
-        assert!(is_wireview_title("WireView Pro II"));
-        assert!(is_wireview_title("WireView Pro II - 43 W"));
-        assert!(!is_wireview_title("Steam"));
-        assert!(!is_wireview_title(""));
-    }
 
     #[test]
     fn splits_registered_path() {

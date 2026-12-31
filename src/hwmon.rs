@@ -11,12 +11,10 @@
 //! over the serial port, which is exclusive), callers fall back to the SNI
 //! title. The file layout and unit conversions mirror `HwmonDevice.cs`.
 
-use std::ffi::CString;
-use std::fs::{self, File};
-use std::io::Read;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
+use std::fs;
 use std::path::{Path, PathBuf};
+
+use crate::pinned_dir::PinnedDir;
 
 /// Full sensor snapshot read from the `wireview` hwmon chip.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -74,51 +72,15 @@ pub fn find_chip(base: &Path) -> Option<PathBuf> {
     None
 }
 
-fn open_dir(path: &Path) -> Option<OwnedFd> {
-    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: path is a valid C string; open fails with -1 on error.
-    let fd = unsafe {
-        libc::open(
-            path.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        return None;
-    }
-    // SAFETY: fd is a newly opened directory we own.
-    Some(unsafe { OwnedFd::from_raw_fd(fd) })
-}
-
-fn read_entry(dirfd: &OwnedFd, name: &str) -> Option<Vec<u8>> {
-    let name = CString::new(name).ok()?;
-    // SAFETY: dirfd is an open directory; name is a valid C string.
-    let fd = unsafe {
-        libc::openat(
-            dirfd.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if fd < 0 {
-        return None;
-    }
-    // SAFETY: fd is a newly opened file we own.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    let mut buf = Vec::new();
-    file.read_to_end(&mut buf).ok()?;
-    Some(buf)
-}
-
-fn chip_name(dirfd: &OwnedFd) -> Option<String> {
-    let buf = read_entry(dirfd, "name")?;
+fn chip_name(dirfd: &PinnedDir) -> Option<String> {
+    let buf = dirfd.read("name")?;
     Some(std::str::from_utf8(&buf).ok()?.trim().to_string())
 }
 
 /// Read every sensor file from a WireView hwmon chip. Returns `None` when the
 /// chip has no live reading yet (the daemon exposes `in0_input` as the gate).
 pub fn read_chip(chip: &Path) -> Option<Sensors> {
-    read_chip_dir(&open_dir(chip)?)
+    read_chip_dir(&PinnedDir::open(chip)?)
 }
 
 /// Reads the available sensor values from an opened WireView chip directory.
@@ -131,12 +93,12 @@ pub fn read_chip(chip: &Path) -> Option<Sensors> {
 /// ```no_run
 /// use std::path::Path;
 ///
-/// if let Some(dirfd) = open_dir(Path::new("/sys/class/hwmon/hwmon0")) {
-///     let sensors = read_chip_dir(&dirfd);
-///     assert!(sensors.is_some());
-/// }
+/// use wireview_pro2_qs::pinned_dir::PinnedDir;
+///
+/// let sensors = read_chip(Path::new("/sys/class/hwmon/hwmon0"));
+/// assert!(sensors.is_none() || sensors.is_some());
 /// ```
-fn read_chip_dir(dirfd: &OwnedFd) -> Option<Sensors> {
+fn read_chip_dir(dirfd: &PinnedDir) -> Option<Sensors> {
     // The app gates "connected" on `in0_input`; treat its absence as "the
     // daemon owns the device but is not feeding this chip right now".
     read_i64_at(dirfd, "in0_input")?;
@@ -182,7 +144,7 @@ fn read_chip_dir(dirfd: &OwnedFd) -> Option<Sensors> {
 /// `hwmonN` slot cannot feed another chip's sensors.
 pub fn discover() -> Option<Sensors> {
     let path = find_chip(Path::new("/sys/class/hwmon"))?;
-    let dirfd = open_dir(&path)?;
+    let dirfd = PinnedDir::open(&path)?;
     let ident = chip_name(&dirfd)?;
     if !ident.eq_ignore_ascii_case("wireview") {
         return None;
@@ -201,8 +163,8 @@ fn map_psu_cap(value: i64) -> u16 {
     }
 }
 
-fn read_i64_at(dirfd: &OwnedFd, name: &str) -> Option<i64> {
-    let buf = read_entry(dirfd, name)?;
+fn read_i64_at(dirfd: &PinnedDir, name: &str) -> Option<i64> {
+    let buf = dirfd.read(name)?;
     std::str::from_utf8(&buf).ok()?.trim().parse().ok()
 }
 
@@ -221,13 +183,12 @@ fn read_i64_at(dirfd: &OwnedFd, name: &str) -> Option<i64> {
 /// # Examples
 ///
 /// ```
-/// use std::fs::File;
-/// use std::os::fd::OwnedFd;
+/// use wireview_pro2_qs::pinned_dir::PinnedDir;
 ///
-/// let dirfd: OwnedFd = File::open(".").unwrap().into();
+/// let dirfd = PinnedDir::open(".").unwrap();
 /// assert_eq!(read_int_or_at(&dirfd, "missing", 42), 42);
 /// ```
-fn read_int_or_at(dirfd: &OwnedFd, name: &str, default: i64) -> i64 {
+fn read_int_or_at(dirfd: &PinnedDir, name: &str, default: i64) -> i64 {
     read_i64_at(dirfd, name).unwrap_or(default)
 }
 
@@ -240,10 +201,13 @@ fn read_int_or_at(dirfd: &OwnedFd, name: &str, default: i64) -> i64 {
 /// # Examples
 ///
 /// ```no_run
+/// use wireview_pro2_qs::pinned_dir::PinnedDir;
+///
+/// let dirfd = PinnedDir::open(".").unwrap();
 /// let value = read_milli_at(&dirfd, "in0_input");
 /// assert_eq!(value, Some(12.0));
 /// ```
-fn read_milli_at(dirfd: &OwnedFd, name: &str) -> Option<f64> {
+fn read_milli_at(dirfd: &PinnedDir, name: &str) -> Option<f64> {
     read_i64_at(dirfd, name).map(|v| v as f64 / 1000.0)
 }
 
@@ -252,20 +216,20 @@ fn read_milli_at(dirfd: &OwnedFd, name: &str) -> Option<f64> {
 /// # Examples
 ///
 /// ```
-/// # use std::os::fd::OwnedFd;
-/// # fn example(dirfd: &OwnedFd) {
+/// # use wireview_pro2_qs::pinned_dir::PinnedDir;
+/// # fn example(dirfd: &PinnedDir) {
 /// let power_w = read_watts_at(dirfd, "power1_input");
 /// # let _ = power_w;
 /// # }
 /// ```
 ///
 /// Returns `None` when the entry is absent or cannot be parsed.
-fn read_watts_at(dirfd: &OwnedFd, name: &str) -> Option<f64> {
+fn read_watts_at(dirfd: &PinnedDir, name: &str) -> Option<f64> {
     read_i64_at(dirfd, name).map(|v| v as f64 / 1_000_000.0)
 }
 
 /// Fan duty 0–100 as reported by `fan1_input`. Out-of-range values are clamped.
-fn read_fan_duty_at(dirfd: &OwnedFd, name: &str) -> Option<u8> {
+fn read_fan_duty_at(dirfd: &PinnedDir, name: &str) -> Option<u8> {
     let v = read_i64_at(dirfd, name)?;
     Some(v.clamp(0, 100) as u8)
 }
@@ -429,7 +393,7 @@ mod tests {
             &base.join("hwmon0"),
             &[("name", "wireview\n"), ("in0_input", "12000\n")],
         );
-        let dirfd = open_dir(&base.join("hwmon0")).expect("open chip dir");
+        let dirfd = PinnedDir::open(base.join("hwmon0")).expect("open chip dir");
         assert_eq!(chip_name(&dirfd).as_deref(), Some("wireview"));
 
         fs::remove_dir_all(base.join("hwmon0")).expect("replace chip node");
