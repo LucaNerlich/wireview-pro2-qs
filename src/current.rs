@@ -14,6 +14,7 @@ use crate::{
 pub struct StatusReader {
     watcher: Option<sni::SniWatcher>,
     needs_reconnect: bool,
+    app_running: bool,
 }
 
 impl Default for StatusReader {
@@ -28,6 +29,7 @@ impl StatusReader {
         let mut reader = Self {
             watcher: None,
             needs_reconnect: false,
+            app_running: false,
         };
         reader.connect();
         reader
@@ -54,25 +56,43 @@ impl StatusReader {
         }
 
         let app_running = app::is_running();
+        self.app_running = app_running;
         if let Some(sensors) = hwmon::discover() {
+            if reconnect_after(self.watcher.is_some(), None) {
+                self.needs_reconnect = true;
+            }
             return combine(Some(&sensors), None, app_running);
         }
 
         let reading = self.watcher.as_mut().map(|watcher| watcher.read_status());
-        if !matches!(&reading, Some(Reading::Status(_))) {
+        if reconnect_after(self.watcher.is_some(), reading.as_ref()) {
             self.needs_reconnect = true;
         }
         combine(None, reading, app_running)
+    }
+
+    /// One-shot complete status: an unavailable bus collapses to off while
+    /// still carrying the app-running fact from the same read.
+    pub fn read_complete(&mut self) -> Status {
+        let reading = self.read();
+        complete_status(reading, self.app_running)
+    }
+}
+
+fn reconnect_after(watcher_present: bool, reading: Option<&Reading>) -> bool {
+    !watcher_present || matches!(reading, Some(Reading::Unavailable))
+}
+
+fn complete_status(reading: Reading, app_running: bool) -> Status {
+    match reading {
+        Reading::Status(status) => *status,
+        Reading::Unavailable => Status::off().with_app_running(app_running),
     }
 }
 
 /// One-shot status for the `status` command.
 pub fn current_status() -> Status {
-    let mut reader = StatusReader::new();
-    match reader.read() {
-        Reading::Status(status) => *status,
-        Reading::Unavailable => Status::off().with_app_running(app::is_running()),
-    }
+    StatusReader::new().read_complete()
 }
 
 fn combine(
@@ -159,5 +179,36 @@ mod tests {
             Reading::Unavailable
         ));
         assert!(matches!(combine(None, None, false), Reading::Unavailable));
+    }
+
+    #[test]
+    fn reconnect_is_needed_when_watcher_missing_or_read_unavailable() {
+        let live = Reading::Status(Box::new(
+            Status::from_title(Some("WireView Pro II - 43 W")).unwrap(),
+        ));
+        assert!(
+            reconnect_after(false, None),
+            "no watcher while hwmon is live"
+        );
+        assert!(reconnect_after(true, Some(&Reading::Unavailable)));
+        assert!(!reconnect_after(true, Some(&live)));
+    }
+
+    #[test]
+    fn one_shot_unavailable_keeps_app_running_fact() {
+        let status = complete_status(Reading::Unavailable, true);
+        assert!(matches!(status.state, State::Off));
+        assert!(status.app_running);
+        let Reading::Status(live) = combine(
+            None,
+            Some(Reading::Status(Box::new(
+                Status::from_title(Some("WireView Pro II - 10 W")).unwrap(),
+            ))),
+            false,
+        ) else {
+            panic!("expected a status");
+        };
+        let status = complete_status(Reading::Status(live), false);
+        assert_eq!(status.watts, Some(10.0));
     }
 }

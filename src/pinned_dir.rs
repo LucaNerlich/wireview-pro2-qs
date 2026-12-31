@@ -101,3 +101,28 @@ impl AsRawFd for PinnedDir {
         self.fd.as_raw_fd()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn read_refuses_symlink_and_readlink_returns_target() {
+        let base = std::env::temp_dir().join("wv-pinned-dir-symlink");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("target"), b"data").unwrap();
+        symlink("target", base.join("link")).unwrap();
+
+        let dir = PinnedDir::open(&base).expect("open pinned dir");
+        assert_eq!(dir.read("target").as_deref(), Some(&b"data"[..]));
+        assert!(
+            dir.read("link").is_none(),
+            "O_NOFOLLOW must refuse symlinks"
+        );
+        assert_eq!(dir.readlink("link").as_deref(), Some(&b"target"[..]));
+        let _ = fs::remove_dir_all(&base);
+    }
+}

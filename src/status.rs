@@ -148,19 +148,25 @@ impl Status {
     /// assert!(status.is_some());
     /// ```
     pub fn from_title(title: Option<&str>) -> Option<Self> {
-        match classify_title(title)? {
-            TitleKind::Live(watts) => Some(Self {
+        classify_title(title).map(Self::from)
+    }
+}
+
+impl From<TitleKind> for Status {
+    fn from(kind: TitleKind) -> Self {
+        match kind {
+            TitleKind::Live(watts) => Self {
                 state: State::Live,
                 watts: Some(watts),
                 app_running: false,
                 sensors: None,
-            }),
-            TitleKind::Identity => Some(Self {
+            },
+            TitleKind::Identity => Self {
                 state: State::Na,
                 watts: None,
                 app_running: false,
                 sensors: None,
-            }),
+            },
         }
     }
 }

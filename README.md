@@ -177,7 +177,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 node omarchy/model.test.mjs
 omarchy plugin validate .
-qmllint -I "$OMARCHY_PATH/shell" omarchy/BarWidget.qml omarchy/Panel.qml
+qmllint -I "$OMARCHY_PATH/shell" omarchy/BarWidget.qml omarchy/Panel.qml omarchy/BackendProcess.qml
 ```
 
 `make bundle` rebuilds the statically linked backend into `omarchy/bin/` and

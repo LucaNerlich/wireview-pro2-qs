@@ -484,25 +484,19 @@ function processSpawnFailure(state, threshold, retrySpawnOnce) {
       failures: failures,
       fallback: fallback,
       retried: true,
-      retry: true,
-      spawnFailed: false,
-      flipped: false
+      retry: true
     };
   }
   failures += 1;
-  var flipped = false;
   if (failures >= threshold) {
     failures = 0;
     fallback = !fallback;
-    flipped = true;
   }
   return {
     failures: failures,
     fallback: fallback,
     retried: false,
-    retry: false,
-    spawnFailed: true,
-    flipped: flipped
+    retry: false
   };
 }
 

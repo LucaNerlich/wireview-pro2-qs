@@ -143,9 +143,9 @@ impl SniWatcher {
     }
 
     /// One status read. A cached item whose `Title` read fails or no longer
-    /// parses falls through to full discovery, which distinguishes "the app
-    /// is gone" ([`Reading::Absent`]) from "the bus is broken"
-    /// ([`Reading::Unavailable`]).
+    /// parses falls through to full discovery; discovery returns an off status
+    /// when no WireView item is registered, or [`Reading::Unavailable`] when
+    /// the bus fails.
     pub fn read_status(&mut self) -> Reading {
         if let Some(item) = self.cached.clone()
             && let Some(text) = title(&self.conn, &item)
@@ -162,18 +162,20 @@ impl SniWatcher {
         let Some(items) = registered_items(&self.conn) else {
             return Reading::Unavailable;
         };
-        let mut live: Option<(ItemRef, String)> = None;
-        let mut fallback: Option<(ItemRef, String)> = None;
+        let mut live: Option<(ItemRef, TitleKind)> = None;
+        let mut fallback: Option<(ItemRef, TitleKind)> = None;
         for item in items {
             let Some(text) = title(&self.conn, &item) else {
                 continue;
             };
             match classify_title(Some(&text)) {
-                Some(TitleKind::Live(_)) => {
-                    live = Some((item, text));
+                Some(kind @ TitleKind::Live(_)) => {
+                    live = Some((item, kind));
                     break;
                 }
-                Some(TitleKind::Identity) if fallback.is_none() => fallback = Some((item, text)),
+                Some(kind @ TitleKind::Identity) if fallback.is_none() => {
+                    fallback = Some((item, kind));
+                }
                 _ => {}
             }
         }
@@ -182,12 +184,9 @@ impl SniWatcher {
                 self.cached = None;
                 Reading::Status(Box::new(Status::off()))
             }
-            Some((item, text)) => {
+            Some((item, kind)) => {
                 self.cached = Some(item);
-                match Status::from_title(Some(&text)) {
-                    Some(status) => Reading::Status(Box::new(status)),
-                    None => Reading::Status(Box::new(Status::off())),
-                }
+                Reading::Status(Box::new(Status::from(kind)))
             }
         }
     }

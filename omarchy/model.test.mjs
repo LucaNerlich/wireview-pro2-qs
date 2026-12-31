@@ -358,15 +358,13 @@ eq(Model.emptyNotifyState(), {
 const retry = Model.processSpawnFailure({ failures: 0, fallback: false, retried: false }, 2, true);
 eq(retry.retry, true, "action retries first spawn failure");
 eq(retry.failures, 0, "retry does not count a failure");
-eq(retry.spawnFailed, false, "retry does not report a failed spawn");
 eq(retry.retried, true, "retry flag set");
 
 const actionFail = Model.processSpawnFailure(retry, 2, true);
 eq(actionFail.retry, false, "second failure does not retry");
-eq(actionFail.spawnFailed, true, "second failure is reported");
 eq(actionFail.failures, 1, "second failure increments failures");
 eq(actionFail.retried, false, "retry flag reset after final failure");
-eq(actionFail.flipped, false, "no flip before threshold");
+eq(actionFail.fallback, false, "no flip before threshold");
 
 const secondClickRetry = Model.processSpawnFailure(actionFail, 2, true);
 eq(secondClickRetry.retry, true, "next action attempt retries its first spawn failure");
@@ -374,15 +372,14 @@ eq(secondClickRetry.failures, 1, "retry leaves the prior failure count untouched
 const actionFlip = Model.processSpawnFailure(secondClickRetry, 2, true);
 eq(actionFlip.failures, 0, "threshold resets failure counter");
 eq(actionFlip.fallback, true, "threshold flips fallback");
-eq(actionFlip.flipped, true, "threshold reports flip");
 
 // watch-style: count every spawn failure, no retry
 const watchFail1 = Model.processSpawnFailure({ failures: 0, fallback: false, retried: false }, 2, false);
 eq(watchFail1.retry, false, "watch does not retry");
 eq(watchFail1.failures, 1, "watch counts first spawn failure");
-eq(watchFail1.spawnFailed, true, "watch reports spawn failure");
 const watchFail2 = Model.processSpawnFailure(watchFail1, 2, false);
-eq(watchFail2.flipped, true, "watch flips after threshold");
+eq(watchFail2.failures, 0, "watch resets failure count at threshold");
 eq(watchFail2.fallback, true, "watch switches binary");
+eq(watchFail2.retried, false, "watch has no retry state");
 
 console.log("model.test.mjs: all assertions passed");
