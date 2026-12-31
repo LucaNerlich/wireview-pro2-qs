@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-31
+
+### Changed
+
+- Refined the widget panel to follow the Omarchy design system: shared
+  spacing roles, hairline separators, one consistent metric role, a labeled
+  right-aligned pin table, a quieter hero without the decorative tagline,
+  and a dimmed off-state reading. The bar widget now inherits its spacing
+  from the shared button instead of overriding it.
+
 ## [2.0.0] - 2026-12-31
 
 ### Added
@@ -282,6 +292,7 @@ static backend; fixes the findings of the 2026-08-15 code audit.
   (fmt, clippy, tests, plugin model tests, MSRV), and unit tests for status
   parsing and app process helpers.
 
+[2.0.1]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.3.1...v2.0.0
 [1.2.3]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.2.1...v1.2.2
