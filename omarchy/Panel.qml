@@ -24,10 +24,12 @@ Panel {
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
+  readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
   readonly property var status: hasWatcher && watcher.status ? watcher.status : Model.emptyStatus()
   readonly property string stateLine: Model.stateLine(status)
+  readonly property string heroMeta: hasLiveFault ? stateLine : Model.appLine(status)
   readonly property bool hasSensors: Model.hasSensors(status)
   readonly property bool hasLiveFault: Model.hasLiveFault(status)
 
@@ -54,7 +56,7 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(320))
-            contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(520))
+    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(520))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -67,19 +69,19 @@ Panel {
     Column {
       id: column
       width: parent.width
-      spacing: Style.space(10)
+      spacing: Style.spacing.xxl
 
       PanelHero {
         width: parent.width
         title: "WireView Pro II"
-        meta: root.stateLine
-        detail: "Thermal Grizzly GPU power monitor"
+        meta: root.heroMeta
         foreground: root.foreground
         fontFamily: root.fontFamily
 
         iconComponent: Component {
           Text {
             text: "\u26A1"
+            textFormat: Text.PlainText
             color: root.status.state === "live" && !root.hasLiveFault ? root.foreground : root.urgent
             font.family: root.fontFamily
             font.pixelSize: Style.font.display
@@ -88,7 +90,7 @@ Panel {
 
         trailingControl: Component {
           Row {
-            spacing: Style.space(4)
+            spacing: Style.spacing.controlGap
 
             PanelActionButton {
               iconText: "\uF455"
@@ -119,56 +121,38 @@ Panel {
         }
       }
 
-      Row {
+      PanelSeparator {
         width: parent.width
-        spacing: Style.space(10)
+        foreground: root.foreground
+      }
 
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
+      Column {
+        width: parent.width
+        spacing: Style.spacing.labelGap
 
-          Text {
-            text: "Power draw"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: root.status.state === "live" ? Model.formatWatts(root.status.watts) + " W" : "\u2014"
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
+        Text {
+          text: "Power draw"
+          textFormat: Text.PlainText
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
         }
 
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
-
-          Text {
-            text: "App"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.appLine(root.status)
-            color: root.status.appRunning || root.hasSensors ? root.foreground : root.urgent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
+        Text {
+          text: root.status.state === "live" ? Model.formatWatts(root.status.watts) + " W" : "\u2014"
+          textFormat: Text.PlainText
+          color: root.hasLiveFault ? root.urgent
+            : (root.status.state === "live" ? root.foreground : root.dim)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.display
+          font.bold: true
         }
       }
 
-      // Only instantiated when the backend read the hwmon chip, so the
-      // bindings below never evaluate a null sensors object.
       Loader {
         width: parent.width
         active: root.hasSensors
+        visible: root.hasSensors
         sourceComponent: sensorsSection
       }
     }
@@ -180,313 +164,280 @@ Panel {
     Column {
       id: sensorsColumn
       width: parent.width
-      spacing: Style.space(8)
+      spacing: Style.spacing.xxl
       readonly property var pinInfo: Model.pinStats(root.status.sensors)
 
-      Text {
+      PanelSeparator {
+        width: parent.width
+        foreground: root.foreground
+      }
+
+      PanelSectionHeader {
         text: "Sensors"
-        color: Qt.darker(root.foreground, 1.5)
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
+        foreground: root.foreground
+        fontFamily: root.fontFamily
       }
 
-      Row {
+      Grid {
+        id: metricsGrid
         width: parent.width
-        spacing: Style.space(10)
+        columns: 2
+        columnSpacing: Style.spacing.xxl
+        rowSpacing: Style.spacing.xxl
 
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
-
-          Text {
-            text: "Total current"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmt(root.status.sensors.sumCurrentA, 2) + " A"
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
+        Metric {
+          width: (metricsGrid.width - metricsGrid.columnSpacing) / 2
+          label: "Total current"
+          value: Model.fmt(root.status.sensors.sumCurrentA, 2) + " A"
         }
 
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
+        Metric {
+          width: (metricsGrid.width - metricsGrid.columnSpacing) / 2
+          label: "PSU rating"
+          value: Model.fmt(root.status.sensors.psuCapW, 0) + " W"
+        }
 
-          Text {
-            text: "PSU rating"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
+        Metric {
+          width: (metricsGrid.width - metricsGrid.columnSpacing) / 2
+          label: "Fan"
+          value: Model.fmtFan(root.status.sensors.fanDuty)
+        }
 
-          Text {
-            text: Model.fmt(root.status.sensors.psuCapW, 0) + " W"
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
+        Metric {
+          width: (metricsGrid.width - metricsGrid.columnSpacing) / 2
+          label: "Avg voltage"
+          value: Model.fmt(root.status.sensors.voltageAvgV, 3) + " V"
         }
       }
 
-      Row {
+      Grid {
+        id: temperatureGrid
         width: parent.width
-        spacing: Style.space(10)
+        columns: 4
+        columnSpacing: Style.spacing.rowGap
+        rowSpacing: Style.spacing.rowGap
 
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
-
-          Text {
-            text: "Fan"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtFan(root.status.sensors.fanDuty)
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
+        Metric {
+          width: (temperatureGrid.width - temperatureGrid.columnSpacing * 3) / 4
+          label: "Temp in"
+          value: Model.fmtTemp(root.status.sensors.tempInC)
         }
 
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
+        Metric {
+          width: (temperatureGrid.width - temperatureGrid.columnSpacing * 3) / 4
+          label: "Temp out"
+          value: Model.fmtTemp(root.status.sensors.tempOutC)
+        }
 
-          Text {
-            text: "Avg voltage"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
+        Metric {
+          width: (temperatureGrid.width - temperatureGrid.columnSpacing * 3) / 4
+          label: "Ext 1"
+          value: Model.fmtTemp(root.status.sensors.ext1C)
+        }
 
-          Text {
-            text: Model.fmt(root.status.sensors.voltageAvgV, 3) + " V"
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-          }
+        Metric {
+          width: (temperatureGrid.width - temperatureGrid.columnSpacing * 3) / 4
+          label: "Ext 2"
+          value: Model.fmtTemp(root.status.sensors.ext2C)
         }
       }
 
-      Row {
+      Grid {
+        id: faultGrid
         width: parent.width
-        spacing: Style.space(10)
+        columns: 2
+        columnSpacing: Style.spacing.xxl
+        rowSpacing: Style.spacing.xxl
 
-        Column {
-          width: (parent.width - 3 * parent.spacing) / 4
-          spacing: Style.space(2)
-
-          Text {
-            text: "Temp in"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtTemp(root.status.sensors.tempInC)
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-          }
+        Metric {
+          width: (faultGrid.width - faultGrid.columnSpacing) / 2
+          label: "Fault status"
+          value: Model.fmtFaultNames(root.status.sensors.faultStatus)
+          valueColor: root.status.sensors.faultStatus ? root.urgent : root.dim
+          detail: root.status.sensors.faultStatus ? Model.fmtFault(root.status.sensors.faultStatus) : ""
+          wrapValue: true
         }
 
-        Column {
-          width: (parent.width - 3 * parent.spacing) / 4
-          spacing: Style.space(2)
-
-          Text {
-            text: "Temp out"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtTemp(root.status.sensors.tempOutC)
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-          }
-        }
-
-        Column {
-          width: (parent.width - 3 * parent.spacing) / 4
-          spacing: Style.space(2)
-
-          Text {
-            text: "Ext 1"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtTemp(root.status.sensors.ext1C)
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-          }
-        }
-
-        Column {
-          width: (parent.width - 3 * parent.spacing) / 4
-          spacing: Style.space(2)
-
-          Text {
-            text: "Ext 2"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtTemp(root.status.sensors.ext2C)
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-          }
+        Metric {
+          width: (faultGrid.width - faultGrid.columnSpacing) / 2
+          label: "Fault log"
+          value: Model.fmtFaultNames(root.status.sensors.faultLog)
+          valueColor: root.status.sensors.faultLog ? root.urgent : root.dim
+          detail: root.status.sensors.faultLog ? Model.fmtFault(root.status.sensors.faultLog) : ""
+          wrapValue: true
         }
       }
 
-      Row {
+      PanelSeparator {
         width: parent.width
-        spacing: Style.space(10)
-
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
-
-          Text {
-            text: "Fault status"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtFaultNames(root.status.sensors.faultStatus)
-            color: root.status.sensors.faultStatus ? root.urgent : root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            wrapMode: Text.WordWrap
-            width: parent.width
-          }
-
-          Text {
-            visible: !!root.status.sensors.faultStatus
-            text: Model.fmtFault(root.status.sensors.faultStatus)
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-
-        Column {
-          width: (parent.width - parent.spacing) / 2
-          spacing: Style.space(2)
-
-          Text {
-            text: "Fault log"
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Text {
-            text: Model.fmtFaultNames(root.status.sensors.faultLog)
-            color: root.status.sensors.faultLog ? root.urgent : root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            wrapMode: Text.WordWrap
-            width: parent.width
-          }
-
-          Text {
-            visible: !!root.status.sensors.faultLog
-            text: Model.fmtFault(root.status.sensors.faultLog)
-            color: Qt.darker(root.foreground, 1.5)
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
+        foreground: root.foreground
       }
 
       Column {
         width: parent.width
-        spacing: Style.space(2)
+        spacing: Style.spacing.rowGap
 
-        Text {
+        PanelSectionHeader {
           text: "12VHPWR pins"
-          color: Qt.darker(root.foreground, 1.5)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          foreground: root.foreground
+          fontFamily: root.fontFamily
         }
 
         Text {
           text: Model.imbalanceLine(root.status.sensors)
-          color: sensorsColumn.pinInfo && sensorsColumn.pinInfo.warn
-                 ? root.urgent : Qt.darker(root.foreground, 1.5)
+          textFormat: Text.PlainText
+          color: sensorsColumn.pinInfo && sensorsColumn.pinInfo.warn ? root.urgent : root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
         }
 
-        Repeater {
-          model: 6
+        Column {
+          id: pinTable
+          width: parent.width
+          spacing: Style.spacing.rowGap
 
-          delegate: Row {
-            width: parent.width
-            spacing: 0
+          readonly property real pinWidth: Style.space(48)
+          readonly property real valueWidth: Math.max(0, (width - pinWidth - Style.spacing.rowGap * 3) / 3)
 
-            readonly property color pinColor: Model.pinIsHot(root.status.sensors, index)
-              ? root.urgent : root.foreground
+          Row {
+            width: pinTable.width
+            spacing: Style.spacing.rowGap
 
             Text {
-              width: parent.width * 0.22
-              text: "Pin " + (index + 1)
-              color: parent.pinColor
+              width: pinTable.pinWidth
+              text: "Pin"
+              textFormat: Text.PlainText
+              color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
             }
 
             Text {
-              width: parent.width * 0.26
-              text: Model.fmt(root.status.sensors.voltageV[index], 3) + " V"
-              color: parent.pinColor
+              width: pinTable.valueWidth
+              text: "Volts"
+              textFormat: Text.PlainText
+              color: root.dim
               font.family: root.fontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Style.font.caption
+              horizontalAlignment: Text.AlignRight
             }
 
             Text {
-              width: parent.width * 0.26
-              text: Model.fmt(root.status.sensors.currentA[index], 3) + " A"
-              color: parent.pinColor
+              width: pinTable.valueWidth
+              text: "Amps"
+              textFormat: Text.PlainText
+              color: root.dim
               font.family: root.fontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Style.font.caption
+              horizontalAlignment: Text.AlignRight
             }
 
             Text {
-              width: parent.width * 0.26
-              text: Model.fmt(Model.pinPower(root.status.sensors, index), 1) + " W"
-              color: parent.pinColor
+              width: pinTable.valueWidth
+              text: "Watts"
+              textFormat: Text.PlainText
+              color: root.dim
               font.family: root.fontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Style.font.caption
+              horizontalAlignment: Text.AlignRight
+            }
+          }
+
+          Repeater {
+            model: 6
+
+            delegate: Row {
+              width: pinTable.width
+              spacing: Style.spacing.rowGap
+
+              readonly property color pinColor: Model.pinIsHot(root.status.sensors, index)
+                ? root.urgent : root.foreground
+
+              Text {
+                width: pinTable.pinWidth
+                text: "Pin " + (index + 1)
+                textFormat: Text.PlainText
+                color: parent.pinColor
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              Text {
+                width: pinTable.valueWidth
+                text: Model.fmt(root.status.sensors.voltageV[index], 3)
+                textFormat: Text.PlainText
+                color: parent.pinColor
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                horizontalAlignment: Text.AlignRight
+              }
+
+              Text {
+                width: pinTable.valueWidth
+                text: Model.fmt(root.status.sensors.currentA[index], 3)
+                textFormat: Text.PlainText
+                color: parent.pinColor
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                horizontalAlignment: Text.AlignRight
+              }
+
+              Text {
+                width: pinTable.valueWidth
+                text: Model.fmt(Model.pinPower(root.status.sensors, index), 1)
+                textFormat: Text.PlainText
+                color: parent.pinColor
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                horizontalAlignment: Text.AlignRight
+              }
             }
           }
         }
       }
+    }
+  }
+
+  component Metric: Column {
+    id: metric
+
+    property string label: ""
+    property string value: ""
+    property string detail: ""
+    property color valueColor: root.foreground
+    property bool wrapValue: false
+
+    spacing: Style.spacing.labelGap
+
+    Text {
+      width: parent.width
+      text: metric.label
+      textFormat: Text.PlainText
+      color: root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+
+    Text {
+      width: parent.width
+      text: metric.value
+      textFormat: Text.PlainText
+      color: metric.valueColor
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.subtitle
+      font.bold: true
+      wrapMode: metric.wrapValue ? Text.WordWrap : Text.NoWrap
+      elide: metric.wrapValue ? Text.ElideNone : Text.ElideRight
+    }
+
+    Text {
+      visible: metric.detail !== ""
+      width: parent.width
+      text: metric.detail
+      textFormat: Text.PlainText
+      color: root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
     }
   }
 }
