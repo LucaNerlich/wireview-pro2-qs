@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "io.github.lucanerlich.wireview-pro2",
+  "id": "luca.wireview-pro2",
   "name": "WireView Pro II",
-  "version": "3.0.0",
+  "version": "2.0.1",
   "author": "Luca Nerlich",
   "license": "Apache-2.0",
   "description": "Live GPU power draw from the Thermal Grizzly WireView Pro II, read from the WireView2 app over DBus. Shows the reading inline in the bar, with a details panel for hwmon sensor data and app actions.",

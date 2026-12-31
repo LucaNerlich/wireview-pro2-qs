@@ -1,7 +1,7 @@
 # wireview-pro2-qs
 
 [![GitHub Release](https://img.shields.io/github/v/release/LucaNerlich/wireview-pro2-qs)](https://github.com/LucaNerlich/wireview-pro2-qs/releases)
-[Omarchy marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.lucanerlich.wireview-pro2)
+[Omarchy marketplace](https://omarchyplugins.com/plugin.html?id=luca.wireview-pro2)
 
 Omarchy Quattro bar widget showing the live GPU power draw from the
 [Thermal Grizzly WireView Pro II](https://www.thermal-grizzly.com/en/wireview-pro-ii-gpu/s-tg-wv-p2)
@@ -72,7 +72,7 @@ omarchy plugin add https://github.com/LucaNerlich/wireview-pro2-qs.git --enable
 Update to the latest version the same way you would any marketplace plugin:
 
 ```bash
-omarchy plugin update io.github.lucanerlich.wireview-pro2
+omarchy plugin update luca.wireview-pro2
 ```
 
 The plugin bundles a statically linked x86_64 build of its backend
@@ -92,8 +92,8 @@ widget to the bar (right section by default). Update or remove it with the
 normal plugin commands:
 
 ```bash
-omarchy plugin update io.github.lucanerlich.wireview-pro2
-omarchy plugin remove io.github.lucanerlich.wireview-pro2
+omarchy plugin update luca.wireview-pro2
+omarchy plugin remove luca.wireview-pro2
 ```
 
 ## Full sensor data (optional)
@@ -135,16 +135,15 @@ present.
   across five consecutive readings (~5 s) so momentary load transients stay
   silent. Enter opens the app window, Tab moves to the neighboring
   bar panel, Esc closes.
-- **Shell**: `omarchy-shell shell summon io.github.lucanerlich.wireview-pro2 '{}'`
-  opens the panel, `omarchy-shell shell hide io.github.lucanerlich.wireview-pro2`
-  closes it.
+- **Shell**: `omarchy-shell shell summon luca.wireview-pro2 '{}'` opens the
+  panel, `omarchy-shell shell hide luca.wireview-pro2` closes it.
 
 ## Settings
 
 Widget settings live in `~/.config/omarchy/shell.json`:
 
 ```bash
-omarchy bar set io.github.lucanerlich.wireview-pro2 hideWhenOff true
+omarchy bar set luca.wireview-pro2 hideWhenOff true
 ```
 
 | Key | Default | Description |
