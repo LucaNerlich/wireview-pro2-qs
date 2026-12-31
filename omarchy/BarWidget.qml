@@ -10,7 +10,7 @@ import "Model.js" as Model
 // button, the panel routing, and the watch process lifecycle.
 BarWidget {
   id: root
-  moduleName: "luca.wireview-pro2"
+  moduleName: "io.github.lucanerlich.wireview-pro2"
 
   // The plugin bundles a statically linked x86_64 backend next to this file.
   // Each process keeps its own binary choice: the bundled one first, then a

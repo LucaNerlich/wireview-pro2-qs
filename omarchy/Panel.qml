@@ -10,7 +10,7 @@ import "Model.js" as Model
 // actions. State flows in from BarWidget.qml (fed by the Rust watch stream).
 Panel {
   id: root
-  moduleName: "luca.wireview-pro2"
+  moduleName: "io.github.lucanerlich.wireview-pro2"
   manageIpc: false
 
   property var anchorItem: null

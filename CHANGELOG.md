@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-31
+
+### Changed
+
+- **Breaking:** renamed the plugin ID from `luca.wireview-pro2` to
+  `io.github.lucanerlich.wireview-pro2`. The old ID was retired by the Omarchy
+  marketplace after its inactivity threshold; update shell commands,
+  `shell.json` keys, and module references to the new ID.
+
 ## [2.0.1] - 2026-12-31
 
 ### Changed
@@ -292,6 +301,7 @@ static backend; fixes the findings of the 2026-08-15 code audit.
   (fmt, clippy, tests, plugin model tests, MSRV), and unit tests for status
   parsing and app process helpers.
 
+[3.0.0]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.3.1...v2.0.0
 [1.2.3]: https://github.com/LucaNerlich/wireview-pro2-qs/compare/v1.2.2...v1.2.3

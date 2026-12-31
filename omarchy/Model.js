@@ -185,7 +185,7 @@ function notifyCommand(alert) {
     "omarchy-notification-send",
     "-u", "critical",
     "-g", "\u26A1",
-    "--exec", "omarchy-shell shell summon luca.wireview-pro2 '{}'",
+    "--exec", "omarchy-shell shell summon io.github.lucanerlich.wireview-pro2 '{}'",
     String(alert.headline || "WireView Pro II fault"),
     String(alert.body || "")
   ];

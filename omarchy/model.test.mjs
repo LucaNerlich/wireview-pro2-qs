@@ -205,7 +205,7 @@ eq(Model.faultAlert({ sensors: { faultStatus: 0x04 } }).key.indexOf("@"), -1,
 const notify = Model.notifyCommand(Model.faultAlert({ sensors: { faultStatus: 0x10 } }));
 eq(notify[0], "omarchy-notification-send", "goes through omarchy.notifications");
 assert.ok(notify.indexOf("critical") !== -1, "critical urgency");
-assert.ok(notify.indexOf("omarchy-shell shell summon luca.wireview-pro2 '{}'") !== -1, "click opens panel");
+assert.ok(notify.indexOf("omarchy-shell shell summon io.github.lucanerlich.wireview-pro2 '{}'") !== -1, "click opens panel");
 eq(Model.notifyCommand(null), [], "null alert is empty argv");
 
 // computeNotifyState (notification state machine extracted from BarWidget.maybeNotify)
